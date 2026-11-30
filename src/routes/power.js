@@ -3,6 +3,7 @@
 const express = require('express');
 const { execFile } = require('child_process');
 const config = require('../config');
+const scheduler = require('../lib/powerSchedule');
 
 const router = express.Router();
 
@@ -20,8 +21,32 @@ function logind(method) {
   });
 }
 
+// Le programmazioni partono solo se le azioni di alimentazione sono abilitate
+if (config.powerEnabled) scheduler.init(action => logind(METHODS[action]));
+
 router.get('/power', (req, res) => res.json({ enabled: config.powerEnabled }));
 
+// ---- Programmazione ------------------------------------------------------------
+router.get('/power/schedule', (req, res) => res.json(scheduler.get()));
+
+router.post('/power/schedule', (req, res) => {
+  if (!config.powerEnabled) return res.status(403).json({ error: 'Azioni di alimentazione disabilitate' });
+  try {
+    const { action, time, repeat } = req.body || {};
+    const result = scheduler.set({ action, time, repeat });
+    console.warn(`Programmazione impostata da ${req.ip}`);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/power/schedule', (req, res) => {
+  scheduler.cancel();
+  res.json(scheduler.get());
+});
+
+// ---- Azione immediata ------------------------------------------------------------
 router.post('/power/:action', (req, res) => {
   const method = METHODS[req.params.action];
   if (!method) return res.status(400).json({ error: 'Azione non valida' });

@@ -6,7 +6,8 @@ Hub leggero per home server Linux: gestisci i container Docker e tieni d'occhio 
 - Spazio dischi con stato SMART e temperatura reali
 - Container Docker: stato, avvio, arresto, riavvio e RAM usata da ciascuno
 - Stato di Tailscale
-- Riavvio e spegnimento del server host
+- Riavvio e spegnimento del server host, anche programmati a un orario
+- Versione dei container e aggiornamento con un clic
 - Accesso tramite **abbinamento dispositivi**: niente password, il dispositivo viene ricordato
 
 ## Compatibilità
@@ -80,6 +81,16 @@ Limiti:
 - immagini create in locale (`build:`) o fissate a un digest non sono verificabili;
 - solo registri pubblici;
 - Lanterna stessa e i container usati da altri come rete (`network_mode: container:...`) vanno aggiornati con `docker compose`.
+
+## Spegnimento programmato
+
+In **Controllo Sistema → Programmazione** puoi impostare uno spegnimento o un riavvio
+dell'host a un orario, una volta o ogni giorno. L'orario segue il fuso del server (`TZ`).
+
+- La programmazione è salvata in `data/schedule.json` e sopravvive ai riavvii di Lanterna.
+- Se l'orario passa mentre il server o Lanterna sono spenti, l'azione **non** viene eseguita
+  in ritardo: così il server non si spegne appena riacceso.
+- Lanterna non può riaccendere il server: per quello servono Wake-on-LAN o il BIOS (RTC).
 
 ## Permessi richiesti
 

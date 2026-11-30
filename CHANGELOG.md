@@ -4,11 +4,20 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.3.0] - 2026-11-30
+
 ### Aggiunto
 - Cliccando su un container si apre un pannello con immagine, versione, tag, data, digest e progetto compose
-- Controllo aggiornamenti per container (digest locale confrontato con il registro) e pulsante "Controlla aggiornamenti"
+- Controllo aggiornamenti per container (digest locale confrontato con il registro) e pulsante "↻ Controlla"
 - Pulsante "Aggiorna": scarica la nuova immagine, ricrea il container con la stessa configurazione
   (ripristino automatico in caso di errore) ed elimina le immagini non più usate
+- Programmazione di spegnimento o riavvio dell'host a un orario, una volta o ogni giorno.
+  Salvata in `/data/schedule.json`; un orario perso mentre il server era spento non viene mai eseguito in ritardo
+
+### Modificato
+- Indicatore di aggiornamento compatto (pallino ↑) accanto al nome del container
+- Programmazione in una tendina chiusa, con badge dell'orario quando è attiva
+- La lista container non viene più ridisegnata se i dati non cambiano (niente animazioni ripetute)
 
 ### Documentazione
 - Il README indica la compatibilità con qualsiasi server Linux, non solo Ubuntu

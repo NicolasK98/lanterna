@@ -67,7 +67,7 @@
     <div class="card-title">
       <div class="card-icon">🐳</div>
       <div><h2>Container Docker</h2><small id="containers-sub">Servizi</small></div>
-      <button id="check-updates" class="btn card-action">Controlla aggiornamenti</button>
+      <button id="check-updates" class="btn card-action" title="Controlla se ci sono aggiornamenti per i container">↻ Controlla</button>
     </div>
     <div id="container-mem" class="cmem" hidden>
       <div class="disk-info">
@@ -88,6 +88,45 @@
     <div class="system-actions">
       <button class="btn btn-system btn-warning" data-power="reboot">↻ &nbsp; RIAVVIA</button>
       <button class="btn btn-system btn-danger" data-power="poweroff">SPEGNI</button>
+    </div>
+
+    <div class="schedule">
+      <button id="schedule-toggle" class="schedule-head" type="button" aria-expanded="false" aria-controls="schedule-body">
+        <span class="schedule-title">⏰ Programmazione</span>
+        <span id="schedule-badge" class="schedule-badge" hidden></span>
+        <span class="chevron">▾</span>
+      </button>
+      <div id="schedule-body" class="schedule-body" hidden>
+      <small id="schedule-tz" class="schedule-tz muted"></small>
+      <div id="schedule-active" class="schedule-active" hidden>
+        <div>
+          <div id="schedule-text" class="schedule-text"></div>
+          <div id="schedule-countdown" class="schedule-countdown"></div>
+        </div>
+        <button id="schedule-cancel" class="btn btn-stop">Annulla</button>
+      </div>
+      <form id="schedule-form" class="schedule-form">
+        <label class="sf-field">
+          <span>Azione</span>
+          <select id="schedule-action">
+            <option value="poweroff">Spegni</option>
+            <option value="reboot">Riavvia</option>
+          </select>
+        </label>
+        <label class="sf-field">
+          <span>Orario</span>
+          <input id="schedule-time" type="time" required value="01:00">
+        </label>
+        <label class="sf-field">
+          <span>Ripeti</span>
+          <select id="schedule-repeat">
+            <option value="once">Una volta</option>
+            <option value="daily">Ogni giorno</option>
+          </select>
+        </label>
+        <button class="btn btn-restart sf-submit" type="submit">Programma</button>
+      </form>
+      </div>
     </div>
   </div>
 
@@ -116,7 +155,7 @@
       if (k === 'class') node.className = v;
       else if (k === 'text') node.textContent = v;
       else if (k === 'style') node.style.cssText = v;
-      else if (k.startsWith('data-')) node.setAttribute(k, v);
+      else if (k.startsWith('data-') || k.startsWith('aria-') || k === 'role') node.setAttribute(k, v);
       else node[k] = v;
     }
     children.flat().filter(Boolean).forEach(c => node.append(c));
@@ -190,6 +229,8 @@
   // ---- Container -----------------------------------------------------------
   // Stato del pannello espanso: sopravvive ai refresh periodici della lista
   const expanded = new Set();         // id dei container aperti
+  const justOpened = new Set();       // aperti ora: solo loro hanno l'animazione di comparsa
+  let lastListJson = '';
   const infoCache = new Map();        // id -> info versione (o { error })
   const activeJobs = new Map();       // id -> job di aggiornamento in corso/concluso
   let lastContainers = [];
@@ -197,9 +238,15 @@
   async function loadContainers() {
     loadContainerMemory(); // in parallelo: le statistiche Docker sono più lente della lista
     try {
-      lastContainers = await api('/containers');
+      const list = await api('/containers');
+      // Se nulla è cambiato non ridisegniamo (niente sfarfallii, hover e focus restano)
+      const json = JSON.stringify(list);
+      if (json === lastListJson) return;
+      lastListJson = json;
+      lastContainers = list;
       renderContainers();
     } catch (e) {
+      lastListJson = ''; // al prossimo successo la lista va ridisegnata al posto dell'errore
       $('containers-list').replaceChildren(el('small', { class: 'error', text: 'Errore nel caricamento dei container' }));
     }
   }
@@ -226,26 +273,33 @@
               el('span', { class: 'container-dot', style: `background:${dot};box-shadow:0 0 8px ${dot}` }),
               c.name,
               c.self ? el('span', { class: 'self-tag', text: 'questa app' }) : null,
-              c.update === true ? el('span', { class: 'update-tag', text: 'aggiornamento' }) : null,
+              c.update === true ? el('span', { class: 'update-dot', text: '↑', title: 'Aggiornamento disponibile', role: 'img', 'aria-label': 'Aggiornamento disponibile' }) : null,
               el('span', { class: 'chevron', text: '▾' })),
             el('div', { class: 'container-status', text: c.status })),
           el('div', { class: 'container-actions' }, actions)),
         open ? renderDetails(c) : null);
     }));
+    // L'animazione di comparsa vale solo per il ridisegno subito dopo il clic
+    justOpened.clear();
   }
+
+  const detailsClass = c => `cdetails${justOpened.has(c.id) ? ' animate' : ''}`;
 
   function renderDetails(c) {
     const info = infoCache.get(c.id);
     const job = activeJobs.get(c.id);
-    if (!info) return el('div', { class: 'cdetails' }, el('small', { class: 'muted', text: 'Controllo versione e aggiornamenti...' }));
-    if (info.error) return el('div', { class: 'cdetails' }, el('small', { class: 'error', text: info.error }));
+    if (!info) return el('div', { class: detailsClass(c) }, el('small', { class: 'muted', text: 'Controllo versione e aggiornamenti...' }));
+    if (info.error) return el('div', { class: detailsClass(c) }, el('small', { class: 'error', text: info.error }));
 
     const row = (label, value) => value ? el('div', { class: 'cd-row' }, el('span', { class: 'cd-label', text: label }), el('span', { class: 'cd-value', text: value })) : null;
     const shortDigest = info.digest ? info.digest.replace('sha256:', '').slice(0, 12) : null;
 
-    let status;
+    // Footer: stato a sinistra, una sola azione a destra
+    const recheckBtn = el('button', { class: 'btn', text: '↻ Ricontrolla', 'data-recheck': c.id });
+    let status, action = recheckBtn;
     if (job && job.status === 'running') {
       status = el('div', { class: 'cd-status' }, el('span', { class: 'spinner' }), el('span', { text: job.step }));
+      action = null;
     } else if (job && job.status === 'error') {
       status = el('div', { class: 'cd-status error', text: `Aggiornamento non riuscito: ${job.error}` });
     } else if (job && job.status === 'done') {
@@ -254,16 +308,15 @@
     } else if (info.update.available === true) {
       status = el('div', { class: 'cd-status' },
         el('span', { class: 'cd-new', text: '⬆ È disponibile una nuova versione' }),
-        info.self
-          ? el('small', { class: 'muted', text: 'Aggiorna Lanterna con docker compose pull' })
-          : el('button', { class: 'btn btn-start', text: 'Aggiorna', 'data-update': c.id, 'data-name': c.name }));
+        info.self ? el('small', { class: 'muted', text: 'Aggiorna Lanterna con docker compose pull' }) : null);
+      action = info.self ? null : el('button', { class: 'btn btn-start', text: 'Aggiorna', 'data-update': c.id, 'data-name': c.name });
     } else if (info.update.available === false) {
       status = el('div', { class: 'cd-status ok', text: '✓ Versione più recente' });
     } else {
       status = el('div', { class: 'cd-status muted', text: info.update.reason || 'Stato aggiornamenti sconosciuto' });
     }
 
-    return el('div', { class: 'cdetails' },
+    return el('div', { class: detailsClass(c) },
       row('Immagine', info.image),
       row('Versione', info.version),
       row('Tag', info.tag),
@@ -271,10 +324,7 @@
       row('Digest', shortDigest),
       row('Compose', info.compose),
       row('Controllato', info.update.checkedAt ? formatDate(info.update.checkedAt) : null),
-      el('div', { class: 'cd-footer' },
-        status,
-        job && job.status === 'running' ? null
-          : el('button', { class: 'btn', text: '↻ Ricontrolla', 'data-recheck': c.id })));
+      el('div', { class: 'cd-footer' }, status, action));
   }
 
   async function loadInfo(id, force = false) {
@@ -325,7 +375,7 @@
       alert(`Errore: ${err.message}`);
     }
     btn.disabled = false;
-    btn.textContent = 'Controlla aggiornamenti';
+    btn.textContent = "↻ Controlla";
   });
 
   // ---- RAM dei container (barra segmentata unica) ---------------------------
@@ -379,6 +429,7 @@
       if (expanded.has(id)) expanded.delete(id);
       else {
         expanded.add(id);
+        justOpened.add(id);
         if (!infoCache.has(id) || infoCache.get(id).error) loadInfo(id);
       }
       return renderContainers();
@@ -440,6 +491,79 @@
     }
   }));
 
+  // ---- Programmazione spegnimento/riavvio ---------------------------------
+  let currentSchedule = null;
+
+  function describeDay(date) {
+    const today = new Date();
+    const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+    const same = (a, b) => a.toDateString() === b.toDateString();
+    if (same(date, today)) return 'oggi';
+    if (same(date, tomorrow)) return 'domani';
+    return date.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+
+  function renderSchedule() {
+    const s = currentSchedule;
+    $('schedule-active').hidden = !s;
+    $('schedule-form').hidden = !!s;
+    // Anche a tendina chiusa si vede che c'è una programmazione attiva
+    const badge = $('schedule-badge');
+    badge.hidden = !s;
+    if (!s) return;
+    badge.textContent = `${s.action === 'reboot' ? '↻' : '⏻'} ${s.time}`;
+    badge.title = s.action === 'reboot' ? 'Riavvio programmato' : 'Spegnimento programmato';
+    const next = new Date(s.nextAt);
+    const verb = s.action === 'reboot' ? 'Riavvio' : 'Spegnimento';
+    $('schedule-text').textContent = `${verb} ${describeDay(next)} alle ${s.time}` + (s.repeat === 'daily' ? ' · ogni giorno' : '');
+    const mins = Math.max(0, Math.round((next - Date.now()) / 60000));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    $('schedule-countdown').textContent = mins < 1 ? 'tra meno di un minuto' : `tra ${h ? h + ' h ' : ''}${m} min`;
+  }
+
+  $('schedule-toggle').addEventListener('click', () => {
+    const open = $('schedule-body').hidden;
+    $('schedule-body').hidden = !open;
+    $('schedule-toggle').setAttribute('aria-expanded', String(open));
+    $('schedule-toggle').parentElement.classList.toggle('open', open);
+  });
+
+  async function loadSchedule() {
+    try {
+      const r = await api('/power/schedule');
+      currentSchedule = r.schedule;
+      $('schedule-tz').textContent = `ora del server: ${new Date(r.serverTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: r.timeZone })} (${r.timeZone})`;
+      renderSchedule();
+    } catch (e) { /* card nascosta se le azioni sono disabilitate */ }
+  }
+
+  $('schedule-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const action = $('schedule-action').value;
+    const time = $('schedule-time').value;
+    const repeat = $('schedule-repeat').value;
+    const what = action === 'reboot' ? 'RIAVVIO' : 'SPEGNIMENTO';
+    if (!confirm(`Programmare lo ${what} del server alle ${time}${repeat === 'daily' ? ' ogni giorno' : ''}?`)) return;
+    try {
+      const r = await api('/power/schedule', { method: 'POST', body: { action, time, repeat } });
+      currentSchedule = r.schedule;
+      renderSchedule();
+    } catch (err) {
+      alert(`Errore: ${err.message}`);
+    }
+  });
+
+  $('schedule-cancel').addEventListener('click', async () => {
+    if (!confirm('Annullare la programmazione?')) return;
+    try {
+      const r = await api('/power/schedule', { method: 'DELETE' });
+      currentSchedule = r.schedule;
+      renderSchedule();
+    } catch (err) {
+      alert(`Errore: ${err.message}`);
+    }
+  });
+
   // ---- Dispositivi ---------------------------------------------------------
   async function loadDevices() {
     try {
@@ -480,12 +604,15 @@
     $('update-banner').href = u.url;
     $('update-banner').hidden = false;
   }).catch(() => {});
-  api('/power').then(p => { $('power-card').hidden = !p.enabled; }).catch(() => {});
+  api('/power').then(p => {
+    $('power-card').hidden = !p.enabled;
+    if (p.enabled) loadSchedule();
+  }).catch(() => {});
   loadDevices();
 
   // Aggiornamento periodico solo con la scheda visibile: una scheda in background
   // non deve far lavorare il server (df, smartctl, statistiche Docker...).
-  const POLLERS = [[loadStats, 10000], [loadTailscale, 30000], [loadContainers, 15000]];
+  const POLLERS = [[loadStats, 10000], [loadTailscale, 30000], [loadContainers, 15000], [loadSchedule, 30000]];
   let timers = [];
   function startPolling() {
     stopPolling();
