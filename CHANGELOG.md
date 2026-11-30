@@ -4,6 +4,12 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+### Aggiunto
+- Cliccando su un container si apre un pannello con immagine, versione, tag, data, digest e progetto compose
+- Controllo aggiornamenti per container (digest locale confrontato con il registro) e pulsante "Controlla aggiornamenti"
+- Pulsante "Aggiorna": scarica la nuova immagine, ricrea il container con la stessa configurazione
+  (ripristino automatico in caso di errore) ed elimina le immagini non più usate
+
 ### Documentazione
 - Il README indica la compatibilità con qualsiasi server Linux, non solo Ubuntu
 

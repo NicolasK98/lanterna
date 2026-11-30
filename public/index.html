@@ -67,6 +67,7 @@
     <div class="card-title">
       <div class="card-icon">🐳</div>
       <div><h2>Container Docker</h2><small id="containers-sub">Servizi</small></div>
+      <button id="check-updates" class="btn card-action">Controlla aggiornamenti</button>
     </div>
     <div id="container-mem" class="cmem" hidden>
       <div class="disk-info">
@@ -187,34 +188,145 @@
   }
 
   // ---- Container -----------------------------------------------------------
+  // Stato del pannello espanso: sopravvive ai refresh periodici della lista
+  const expanded = new Set();         // id dei container aperti
+  const infoCache = new Map();        // id -> info versione (o { error })
+  const activeJobs = new Map();       // id -> job di aggiornamento in corso/concluso
+  let lastContainers = [];
+
   async function loadContainers() {
     loadContainerMemory(); // in parallelo: le statistiche Docker sono più lente della lista
-    const list = $('containers-list');
     try {
-      const containers = await api('/containers');
-      const running = containers.filter(c => c.running).length;
-      $('containers-sub').textContent = `${running} attivi su ${containers.length}`;
-      if (!containers.length) return list.replaceChildren(el('small', { class: 'muted', text: 'Nessun container trovato' }));
+      lastContainers = await api('/containers');
+      renderContainers();
+    } catch (e) {
+      $('containers-list').replaceChildren(el('small', { class: 'error', text: 'Errore nel caricamento dei container' }));
+    }
+  }
 
-      list.replaceChildren(...containers.map(c => {
-        const dot = c.running ? 'var(--green)' : 'var(--red)';
-        const actions = c.running
-          ? [el('button', { class: 'btn btn-restart', text: '↻ Riavvia', 'data-action': 'restart', 'data-id': c.id, 'data-name': c.name }),
-             c.self ? null : el('button', { class: 'btn btn-stop', text: '■ Ferma', 'data-action': 'stop', 'data-id': c.id, 'data-name': c.name })]
-          : [el('button', { class: 'btn btn-start', text: '▶ Avvia', 'data-action': 'start', 'data-id': c.id, 'data-name': c.name })];
-        return el('div', { class: 'container-item' },
-          el('div', { class: 'container-info' },
+  function renderContainers() {
+    const list = $('containers-list');
+    const containers = lastContainers;
+    const running = containers.filter(c => c.running).length;
+    const toUpdate = containers.filter(c => c.update === true).length;
+    $('containers-sub').textContent = `${running} attivi su ${containers.length}` + (toUpdate ? ` · ${toUpdate} da aggiornare` : '');
+    if (!containers.length) return list.replaceChildren(el('small', { class: 'muted', text: 'Nessun container trovato' }));
+
+    list.replaceChildren(...containers.map(c => {
+      const dot = c.running ? 'var(--green)' : 'var(--red)';
+      const open = expanded.has(c.id);
+      const actions = c.running
+        ? [el('button', { class: 'btn btn-restart', text: '↻ Riavvia', 'data-action': 'restart', 'data-id': c.id, 'data-name': c.name }),
+           c.self ? null : el('button', { class: 'btn btn-stop', text: '■ Ferma', 'data-action': 'stop', 'data-id': c.id, 'data-name': c.name })]
+        : [el('button', { class: 'btn btn-start', text: '▶ Avvia', 'data-action': 'start', 'data-id': c.id, 'data-name': c.name })];
+      return el('div', { class: `container-block${open ? ' open' : ''}` },
+        el('div', { class: 'container-item' },
+          el('button', { class: 'container-info container-toggle', 'data-toggle': c.id, 'aria-expanded': String(open) },
             el('div', { class: 'container-name' },
               el('span', { class: 'container-dot', style: `background:${dot};box-shadow:0 0 8px ${dot}` }),
               c.name,
-              c.self ? el('span', { class: 'self-tag', text: 'questa app' }) : null),
+              c.self ? el('span', { class: 'self-tag', text: 'questa app' }) : null,
+              c.update === true ? el('span', { class: 'update-tag', text: 'aggiornamento' }) : null,
+              el('span', { class: 'chevron', text: '▾' })),
             el('div', { class: 'container-status', text: c.status })),
-          el('div', { class: 'container-actions' }, actions));
-      }));
-    } catch (e) {
-      list.replaceChildren(el('small', { class: 'error', text: 'Errore nel caricamento dei container' }));
+          el('div', { class: 'container-actions' }, actions)),
+        open ? renderDetails(c) : null);
+    }));
+  }
+
+  function renderDetails(c) {
+    const info = infoCache.get(c.id);
+    const job = activeJobs.get(c.id);
+    if (!info) return el('div', { class: 'cdetails' }, el('small', { class: 'muted', text: 'Controllo versione e aggiornamenti...' }));
+    if (info.error) return el('div', { class: 'cdetails' }, el('small', { class: 'error', text: info.error }));
+
+    const row = (label, value) => value ? el('div', { class: 'cd-row' }, el('span', { class: 'cd-label', text: label }), el('span', { class: 'cd-value', text: value })) : null;
+    const shortDigest = info.digest ? info.digest.replace('sha256:', '').slice(0, 12) : null;
+
+    let status;
+    if (job && job.status === 'running') {
+      status = el('div', { class: 'cd-status' }, el('span', { class: 'spinner' }), el('span', { text: job.step }));
+    } else if (job && job.status === 'error') {
+      status = el('div', { class: 'cd-status error', text: `Aggiornamento non riuscito: ${job.error}` });
+    } else if (job && job.status === 'done') {
+      const freed = job.result && job.result.reclaimed ? ` · liberati ${formatMem(job.result.reclaimed)}` : '';
+      status = el('div', { class: 'cd-status ok', text: `✓ ${job.step}${freed}` });
+    } else if (info.update.available === true) {
+      status = el('div', { class: 'cd-status' },
+        el('span', { class: 'cd-new', text: '⬆ È disponibile una nuova versione' }),
+        info.self
+          ? el('small', { class: 'muted', text: 'Aggiorna Lanterna con docker compose pull' })
+          : el('button', { class: 'btn btn-start', text: 'Aggiorna', 'data-update': c.id, 'data-name': c.name }));
+    } else if (info.update.available === false) {
+      status = el('div', { class: 'cd-status ok', text: '✓ Versione più recente' });
+    } else {
+      status = el('div', { class: 'cd-status muted', text: info.update.reason || 'Stato aggiornamenti sconosciuto' });
+    }
+
+    return el('div', { class: 'cdetails' },
+      row('Immagine', info.image),
+      row('Versione', info.version),
+      row('Tag', info.tag),
+      row('Creata', info.created ? formatDate(info.created) : null),
+      row('Digest', shortDigest),
+      row('Compose', info.compose),
+      row('Controllato', info.update.checkedAt ? formatDate(info.update.checkedAt) : null),
+      el('div', { class: 'cd-footer' },
+        status,
+        job && job.status === 'running' ? null
+          : el('button', { class: 'btn', text: '↻ Ricontrolla', 'data-recheck': c.id })));
+  }
+
+  async function loadInfo(id, force = false) {
+    try {
+      infoCache.set(id, await api(`/containers/${encodeURIComponent(id)}/info${force ? '?force=1' : ''}`));
+    } catch (err) {
+      infoCache.set(id, { error: err.message });
+    }
+    renderContainers();
+  }
+
+  async function pollJob(containerId, jobId) {
+    try {
+      const job = await api(`/containers/jobs/${jobId}`);
+      activeJobs.set(containerId, job);
+      if (job.status === 'running') {
+        renderContainers();
+        return setTimeout(() => pollJob(containerId, jobId), 2000);
+      }
+      // Il container è stato ricreato con un nuovo id: spostiamo pannello e stato
+      if (job.result && job.result.newId) {
+        activeJobs.delete(containerId);
+        expanded.delete(containerId);
+        infoCache.delete(containerId);
+        activeJobs.set(job.result.newId, job);
+        expanded.add(job.result.newId);
+        await loadContainers();
+        await loadInfo(job.result.newId);
+      } else {
+        renderContainers();
+      }
+    } catch (err) {
+      activeJobs.set(containerId, { status: 'error', error: err.message });
+      renderContainers();
     }
   }
+
+  $('check-updates').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Controllo...';
+    try {
+      await api('/containers/check-updates', { method: 'POST', body: {} });
+      infoCache.clear();
+      expanded.forEach(id => loadInfo(id));
+      await loadContainers();
+    } catch (err) {
+      alert(`Errore: ${err.message}`);
+    }
+    btn.disabled = false;
+    btn.textContent = 'Controlla aggiornamenti';
+  });
 
   // ---- RAM dei container (barra segmentata unica) ---------------------------
   // Colori categorici in ordine fisso; ogni container mantiene il suo colore
@@ -260,6 +372,45 @@
 
   const ACTION_LABEL = { start: 'avviare', stop: 'fermare', restart: 'riavviare' };
   $('containers-list').addEventListener('click', async e => {
+    // Apri/chiudi il pannello dei dettagli
+    const toggle = e.target.closest('button[data-toggle]');
+    if (toggle) {
+      const id = toggle.dataset.toggle;
+      if (expanded.has(id)) expanded.delete(id);
+      else {
+        expanded.add(id);
+        if (!infoCache.has(id) || infoCache.get(id).error) loadInfo(id);
+      }
+      return renderContainers();
+    }
+
+    const recheck = e.target.closest('button[data-recheck]');
+    if (recheck) {
+      const id = recheck.dataset.recheck;
+      infoCache.delete(id);
+      activeJobs.delete(id);
+      renderContainers();
+      await loadInfo(id, true);
+      return loadContainers();
+    }
+
+    const upd = e.target.closest('button[data-update]');
+    if (upd) {
+      const { update: id, name } = upd.dataset;
+      if (!confirm(`Aggiornare "${name}" all'ultima versione?\n\nIl container verrà fermato e ricreato con la stessa configurazione: resterà offline per qualche secondo. Al termine verranno eliminate le immagini non più usate.`)) return;
+      upd.disabled = true;
+      try {
+        const job = await api(`/containers/${encodeURIComponent(id)}/update`, { method: 'POST', body: {} });
+        activeJobs.set(id, job);
+        renderContainers();
+        pollJob(id, job.id);
+      } catch (err) {
+        alert(`Errore: ${err.message}`);
+        upd.disabled = false;
+      }
+      return;
+    }
+
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     const { action, id, name } = btn.dataset;

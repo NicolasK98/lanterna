@@ -4,6 +4,7 @@ const os = require('os');
 const si = require('systeminformation');
 const config = require('../config');
 const { request } = require('../lib/unixHttp');
+const updates = require('../lib/containerUpdate');
 
 const router = express.Router();
 const docker = opts => request(config.dockerSocket, opts);
@@ -23,6 +24,8 @@ async function listContainers() {
     status: c.Status,      // es. "Up 3 hours"
     running: c.State === 'running',
     self: c.Id.startsWith(selfId),
+    // Esito dell'ultimo controllo aggiornamenti (null = mai controllato)
+    update: updates.containerState.has(c.Id) ? updates.containerState.get(c.Id) : null,
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -67,6 +70,63 @@ router.get('/containers/memory', async (req, res) => {
   } catch (err) {
     console.error('Errore memoria container:', err.message);
     res.status(502).json({ error: 'Impossibile leggere la memoria dei container' });
+  }
+});
+
+// ---- Versioni e aggiornamenti ---------------------------------------------------
+async function findContainer(idOrName) {
+  const containers = await listContainers();
+  return containers.find(c => c.id === idOrName || c.name === idOrName) || null;
+}
+
+// Controlla tutti i container uno alla volta (per non sovraccaricare i registri)
+router.post('/containers/check-updates', async (req, res) => {
+  try {
+    const containers = await listContainers();
+    const result = {};
+    for (const c of containers) {
+      try {
+        const info = await updates.containerInfo(c.id, { force: true });
+        result[c.id] = info.update.available;
+      } catch {
+        result[c.id] = null;
+      }
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Errore controllo aggiornamenti:', err.message);
+    res.status(502).json({ error: 'Impossibile contattare Docker' });
+  }
+});
+
+router.get('/containers/jobs/:jobId', (req, res) => {
+  const job = updates.getJob(req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'Operazione non trovata' });
+  res.json(job);
+});
+
+router.get('/containers/:id/info', async (req, res) => {
+  try {
+    const target = await findContainer(req.params.id);
+    if (!target) return res.status(404).json({ error: 'Container non trovato' });
+    const info = await updates.containerInfo(target.id, { force: req.query.force === '1' });
+    res.json({ ...info, self: target.self });
+  } catch (err) {
+    console.error('Errore info container:', err.message);
+    res.status(502).json({ error: 'Impossibile leggere le informazioni del container' });
+  }
+});
+
+router.post('/containers/:id/update', async (req, res) => {
+  try {
+    const target = await findContainer(req.params.id);
+    if (!target) return res.status(404).json({ error: 'Container non trovato' });
+    if (target.self) {
+      return res.status(400).json({ error: 'Lanterna si aggiorna con: docker compose pull && docker compose up -d' });
+    }
+    res.json(updates.startUpdate(target.id, target.name));
+  } catch (err) {
+    res.status(409).json({ error: err.message });
   }
 });
 

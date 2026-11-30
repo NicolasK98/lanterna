@@ -62,6 +62,25 @@ Tutte le opzioni sono in [`.env.example`](.env.example).
 
 Vengono mostrati la root dell'host e i dischi montati in `/mnt`, `/media` e `/srv`.
 
+## Aggiornamento dei container
+
+Clicca sul nome di un container per vederne immagine, versione e stato. Se sul registro
+(Docker Hub, GHCR, lscr.io...) esiste un'immagine più recente per lo stesso tag, compare
+il pulsante **Aggiorna**, che:
+
+1. scarica la nuova immagine;
+2. ricrea il container con la stessa configurazione (porte, volumi, reti, variabili, etichette compose);
+3. se qualcosa va storto, ripristina automaticamente il container precedente;
+4. elimina le immagini rimaste inutilizzate (come `docker image prune`; container fermati, reti e volumi non vengono toccati).
+
+Il risultato equivale a `docker compose pull && docker compose up -d` per quel servizio.
+
+Limiti:
+- immagini fissate a una versione (es. `:10.9.2`) vengono confrontate solo con lo stesso tag: per passare a una versione nuova cambia il tag nel compose;
+- immagini create in locale (`build:`) o fissate a un digest non sono verificabili;
+- solo registri pubblici;
+- Lanterna stessa e i container usati da altri come rete (`network_mode: container:...`) vanno aggiornati con `docker compose`.
+
 ## Permessi richiesti
 
 Lanterna controlla Docker e l'host, quindi ha privilegi elevati: **non esporla su Internet**, usala in LAN o tramite Tailscale.
