@@ -32,6 +32,7 @@
     <span>È disponibile <strong id="update-version"></strong>. Aggiorna con <code>docker compose pull &amp;&amp; docker compose up -d</code></span>
   </a>
 
+  <main class="grid">
   <div class="card">
     <div class="card-title">
       <div class="card-icon">⚙</div>
@@ -46,7 +47,7 @@
     <div id="disks-list"><small class="muted">Caricamento spazio dischi...</small></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="net-card" hidden>
     <div class="card-title">
       <div class="card-icon">🌐</div>
       <div><h2>Stato Rete</h2><small>Connettività remota</small></div>
@@ -60,6 +61,10 @@
         </div>
       </div>
       <span id="tailscale-status" class="badge offline">Controllo...</span>
+    </div>
+    <div id="ts-peers" class="ts-peers" hidden>
+      <div class="ts-peers-head">Connessi ora <span id="ts-peers-count"></span></div>
+      <div id="ts-peers-list"></div>
     </div>
   </div>
 
@@ -138,6 +143,8 @@
     <div id="devices-list"></div>
   </div>
 
+  </main>
+
   <footer>
     <a href="https://github.com/NicolasK98/lanterna" target="_blank" rel="noopener">Lanterna <span id="version"></span></a>
     · Made with ❤️ by <a href="https://github.com/NicolasK98" target="_blank" rel="noopener">Nicolas</a>
@@ -215,15 +222,37 @@
 
   // ---- Tailscale -----------------------------------------------------------
   async function loadTailscale() {
+    // Tailscale è facoltativo: se sull'host non c'è, la card Rete resta nascosta.
     const badge = $('tailscale-status');
     try {
       const t = await api('/status/tailscale');
-      badge.textContent = !t.available ? 'N/D' : t.running ? 'ATTIVO' : 'DISATTIVO';
+      $('net-card').hidden = !t.available;
+      if (!t.available) return;
+      badge.textContent = t.running ? 'ATTIVO' : 'DISATTIVO';
       badge.className = `badge ${t.running ? 'online' : 'offline'}`;
       $('tailscale-sub').textContent = t.running && t.ips.length ? `${t.hostname} · ${t.ips[0]}` : 'Connessione VPN del server';
-    } catch (e) {
-      badge.textContent = 'ERRORE';
-    }
+      renderPeers(t);
+    } catch (e) { /* server non raggiungibile: resta l'ultimo stato noto */ }
+  }
+
+  // Dispositivi della tailnet con traffico recente verso il server
+  const OS_ICON = { iOS: '📱', android: '📱', windows: '💻', macOS: '💻', linux: '🐧' };
+  function renderPeers(t) {
+    const box = $('ts-peers');
+    box.hidden = !t.running || !Array.isArray(t.peers);
+    if (box.hidden) return;
+    const others = Math.max(0, (t.online || 0) - t.peers.length);
+    $('ts-peers-count').textContent = others ? `· altri ${others} online` : '';
+    $('ts-peers-list').replaceChildren(...(t.peers.length ? t.peers.map(p => el('div', { class: 'ts-peer' },
+      el('div', { class: 'ts-peer-icon', text: OS_ICON[p.os] || '🖥', 'aria-hidden': 'true' }),
+      el('div', { class: 'ts-peer-info' },
+        el('div', { class: 'ts-peer-name', text: p.name }),
+        el('div', { class: 'status-sub', title: p.login || '',
+          text: [p.user || (p.tags.length ? p.tags.join(', ') : null), p.ip].filter(Boolean).join(' · ') })),
+      el('span', { class: `ts-conn ${p.direct ? 'direct' : 'relay'}`,
+        title: p.direct ? 'Connessione diretta (peer-to-peer)' : 'Connessione tramite relay DERP di Tailscale',
+        text: p.direct ? 'diretta' : `relay${p.relay ? ' ' + p.relay : ''}` })))
+      : [el('div', { class: 'status-sub', text: 'Nessun dispositivo connesso in questo momento' })]));
   }
 
   // ---- Container -----------------------------------------------------------
@@ -609,6 +638,59 @@
     if (p.enabled) loadSchedule();
   }).catch(() => {});
   loadDevices();
+
+  // Layout a due colonne sugli schermi larghi: ogni card (nell'ordine del telefono)
+  // va nella colonna più corta. Si ricalcola quando una card cambia altezza o
+  // compare/scompare; le card vengono spostate solo se la disposizione cambia.
+  const grid = document.querySelector('.grid');
+  const gridCards = [...grid.children];
+  const wide = matchMedia('(min-width: 1000px)');
+  let cols = null;
+  function layoutGrid() {
+    const focused = document.activeElement;
+    if (!wide.matches) {
+      if (cols) {
+        gridCards.forEach(c => grid.appendChild(c));
+        cols.forEach(c => c.remove());
+        cols = null;
+        grid.classList.remove('masonry');
+      }
+    } else {
+      if (!cols) {
+        cols = [0, 1].map(() => {
+          const col = document.createElement('div');
+          col.className = 'grid-col';
+          return grid.appendChild(col);
+        });
+        grid.classList.add('masonry');
+      }
+      const heights = [0, 0];
+      const plan = [[], []];
+      for (const card of gridCards) {
+        if (card.hidden) { plan[0].push(card); continue; }
+        const i = heights[1] < heights[0] ? 1 : 0;
+        plan[i].push(card);
+        heights[i] += card.offsetHeight;
+      }
+      plan.forEach((list, i) => {
+        const kids = [...cols[i].children];
+        if (list.length !== kids.length || list.some((c, j) => c !== kids[j])) {
+          list.forEach(c => cols[i].appendChild(c));
+        }
+      });
+    }
+    if (focused && focused !== document.activeElement && document.contains(focused)) focused.focus({ preventScroll: true });
+  }
+  let layoutQueued = false;
+  function queueLayout() {
+    if (layoutQueued) return;
+    layoutQueued = true;
+    requestAnimationFrame(() => { layoutQueued = false; layoutGrid(); });
+  }
+  const gridObserver = new ResizeObserver(queueLayout);
+  gridCards.forEach(c => gridObserver.observe(c));
+  wide.addEventListener('change', queueLayout);
+  layoutGrid();
 
   // Aggiornamento periodico solo con la scheda visibile: una scheda in background
   // non deve far lavorare il server (df, smartctl, statistiche Docker...).

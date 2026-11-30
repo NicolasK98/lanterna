@@ -5,7 +5,7 @@ Hub leggero per home server Linux: gestisci i container Docker e tieni d'occhio 
 - CPU (utilizzo e temperatura), RAM, uptime
 - Spazio dischi con stato SMART e temperatura reali
 - Container Docker: stato, avvio, arresto, riavvio e RAM usata da ciascuno
-- Stato di Tailscale
+- Stato di Tailscale e dispositivi connessi da remoto (facoltativo)
 - Riavvio e spegnimento del server host, anche programmati a un orario
 - Versione dei container e aggiornamento con un clic
 - Accesso tramite **abbinamento dispositivi**: niente password, il dispositivo viene ricordato
@@ -18,7 +18,7 @@ Lanterna funziona su qualsiasi server **Linux con Docker** (immagini per `amd64`
 |---|---|
 | Container, CPU, RAM, dischi | Linux con Docker |
 | Stato SMART dei dischi | Dischi fisici e container `privileged` |
-| Tailscale | Tailscale installato (facoltativo, altrimenti mostra "N/D") |
+| Tailscale | Tailscale installato (facoltativo: senza, la card Rete non compare) |
 | Riavvio e spegnimento | systemd con D-Bus (systemd-logind) |
 
 - **Supporto completo:** Debian, Ubuntu, Linux Mint, Fedora, Rocky/Alma Linux, Arch, Proxmox VE, Raspberry Pi OS a 64 bit (Pi 4/5).
@@ -99,7 +99,7 @@ Lanterna controlla Docker e l'host, quindi ha privilegi elevati: **non esporla s
 | Mount | Perché |
 |---|---|
 | `/var/run/docker.sock` | Gestione dei container |
-| `/run/tailscale/tailscaled.sock` | Stato di Tailscale |
+| `/run/tailscale` | Stato di Tailscale e dispositivi connessi (facoltativo) |
 | `/run/dbus/system_bus_socket` | Riavvio/spegnimento via systemd-logind |
 | `/:/host:ro` | Spazio dei dischi (sola lettura) |
 | `privileged: true` | Lettura SMART dei dischi |

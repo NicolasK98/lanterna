@@ -20,8 +20,10 @@ services:
       - ./data:/data
       # Gestione container
       - /var/run/docker.sock:/var/run/docker.sock
-      # Stato Tailscale (LocalAPI)
-      - /run/tailscale/tailscaled.sock:/run/tailscale/tailscaled.sock
+      # Stato Tailscale (LocalAPI), facoltativo: senza Tailscale la card Rete resta nascosta.
+      # Si monta la cartella e non il socket: se il socket mancasse, Docker creerebbe
+      # al suo posto una cartella vuota che poi impedirebbe a tailscaled di avviarsi.
+      - /run/tailscale:/run/tailscale
       # Riavvio/spegnimento host via systemd-logind
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
       # Lettura spazio dischi dell'host (sola lettura)

@@ -20,7 +20,7 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 body { min-height: 100vh; background: radial-gradient(circle at 50% -10%, rgba(56, 189, 248, .1), transparent 35%), var(--bg); color: var(--text); padding: 24px 16px 40px; }
-.container { width: 100%; max-width: 760px; margin: 0 auto; }
+.container { width: 100%; max-width: 640px; margin: 0 auto; }
 header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; padding: 4px 2px; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); border: 1px solid rgba(56, 189, 248, .2); overflow: hidden; }
@@ -192,3 +192,29 @@ footer a:hover { color: var(--text-secondary); }
 }
 .container-toggle .container-name { flex-wrap: wrap; row-gap: 4px; }
 .cd-footer > .btn { margin-left: auto; flex-shrink: 0; }
+
+/* ---- Tailscale: dispositivi connessi ---------------------------------------- */
+.ts-peers { padding-top: 12px; }
+.status-item:has(+ .ts-peers[hidden]) { border-bottom: none; padding-bottom: 0; }
+.ts-peers-head { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-bottom: 8px; }
+.ts-peers-head span { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.ts-peer { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.ts-peer-icon { width: 28px; text-align: center; font-size: .95rem; flex: none; }
+.ts-peer-info { flex: 1; min-width: 0; }
+.ts-peer-name { font-size: .8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-peer-info .status-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-conn { flex: none; font-size: .62rem; font-weight: 700; border-radius: 99px; padding: 2px 8px; border: 1px solid; }
+.ts-conn.direct { color: var(--green); border-color: rgba(34, 197, 94, .3); }
+.ts-conn.relay { color: var(--orange); border-color: rgba(249, 115, 22, .3); }
+
+/* ---- Layout a due colonne sugli schermi larghi ------------------------------
+   Ogni colonna è larga al massimo 640px. Le card vengono distribuite da JS
+   (layoutGrid in index.html): ognuna, nell'ordine del telefono, va nella
+   colonna più corta. Senza JS resta la colonna singola. */
+.card[hidden] { display: none; }
+@media (min-width: 1000px) {
+  .container { max-width: calc(640px * 2 + 16px); }
+  .grid.masonry { display: flex; gap: 16px; align-items: flex-start; }
+  .grid-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .grid-col > .card { margin-bottom: 0; }
+}

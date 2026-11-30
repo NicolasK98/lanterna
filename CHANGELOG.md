@@ -4,6 +4,19 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.3.1] - 2026-11-30
+
+### Aggiunto
+- Sotto Tailscale, i dispositivi connessi in questo momento al server: nome, utente, IP e
+  tipo di connessione (diretta o tramite relay), più il numero di altri dispositivi online
+
+### Modificato
+- Sugli schermi larghi (da 1000px) le card sono disposte su due colonne da massimo 640px:
+  ogni card va nella colonna più corta e la disposizione si aggiorna quando cambiano le altezze
+- Tailscale è facoltativo: se non è installato la card Rete non compare (prima mostrava "N/D" o "ERRORE")
+- Compose: si monta la cartella `/run/tailscale` invece del socket, così su un host senza Tailscale
+  Docker non crea una cartella al posto del socket che impedirebbe poi a tailscaled di avviarsi
+
 ## [0.3.0] - 2026-11-30
 
 ### Aggiunto
