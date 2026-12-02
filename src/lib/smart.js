@@ -80,6 +80,12 @@ function parseWear(j) {
     loadCycle: raw(193),         // parcheggi delle testine (HDD)
     usedPct,                     // vita consumata (SSD)
     written,                     // byte scritti da sempre (SSD)
+    // Segnali che anticipano un guasto: sopra zero, e soprattutto se aumentano, il disco
+    // sta perdendo settori. Su NVMe l'equivalente è il numero di errori del supporto.
+    reallocated: nvme ? null : raw(5),     // settori sostituiti con quelli di riserva
+    pending: nvme ? null : raw(197),       // settori illeggibili in attesa di sostituzione
+    uncorrectable: nvme ? null : raw(198), // settori non recuperabili
+    mediaErrors: nvme ? nvme.media_errors ?? null : null,
   };
 }
 
@@ -113,12 +119,22 @@ async function readSmart(disk) {
         value.temp = j.temperature.current;
       }
       value.wear = parseWear(j);
-      activity.recordSmart(name, { startStop: value.wear.startStop, loadCycle: value.wear.loadCycle, powerOnHours: value.wear.powerOnHours });
+      const w = value.wear;
+      activity.recordSmart(name, {
+        startStop: w.startStop, loadCycle: w.loadCycle, powerOnHours: w.powerOnHours,
+        reallocated: w.reallocated, pending: w.pending, uncorrectable: w.uncorrectable, mediaErrors: w.mediaErrors,
+      });
     }
   } catch { /* smartctl non disponibile o disco non supportato */ }
 
   cache.set(disk, { at: Date.now(), value });
   return value;
+}
+
+// Il disco mostra segni di degrado (settori sostituiti, illeggibili o errori del supporto)?
+function healthWarning(wear) {
+  if (!wear) return false;
+  return ['reallocated', 'pending', 'uncorrectable', 'mediaErrors'].some(k => wear[k] > 0);
 }
 
 // Ultimi valori di usura noti per un disco (senza interrogarlo)
@@ -133,4 +149,4 @@ async function smartForDevice(device) {
   return { disk, ...(await readSmart(disk)) };
 }
 
-module.exports = { smartForDevice, wearFor };
+module.exports = { smartForDevice, wearFor, healthWarning };

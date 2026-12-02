@@ -24,8 +24,15 @@
         <span>Home Server Hub</span>
       </div>
     </div>
-    <div class="server-state"><span class="state-dot"></span>ONLINE</div>
+    <div class="header-right">
+      <button id="self-update-btn" class="self-update-btn" type="button" hidden>
+        ⬆ <span class="su-long">Aggiorna a </span><span id="self-update-version"></span>
+      </button>
+      <div class="server-state"><span class="state-dot"></span>ONLINE</div>
+    </div>
   </header>
+
+  <div id="self-update-status" class="su-status" role="status" hidden></div>
 
   <a id="update-banner" class="update-banner" target="_blank" rel="noopener" hidden>
     <span>⬆</span>
@@ -85,7 +92,7 @@
           </div>
           <button id="month-next" class="month-nav" type="button" aria-label="Mese successivo">›</button>
         </div>
-        <div class="net-legend"><span class="lg-rx">↓ ricevuti</span><span class="lg-tx">↑ inviati</span><span class="muted">Tutto il traffico della scheda, rete locale compresa</span></div>
+        <div class="net-legend"><span class="lg-rx">↓ ricevuti</span><span class="lg-tx">↑ inviati</span><span class="muted" title="Lanterna legge i contatori della scheda di rete: comprende sia Internet sia i trasferimenti dentro casa (es. Jellyfin sulla TV, cartelle condivise)">Internet + rete locale</span></div>
       </div>
     </div>
     <div id="ts-block" class="net-block" hidden>
@@ -100,7 +107,7 @@
         <span id="tailscale-status" class="badge offline">Controllo...</span>
       </div>
       <div id="ts-peers" class="ts-peers" hidden>
-        <div class="ts-peers-head">Connessi ora <span id="ts-peers-count"></span></div>
+        <div class="ts-peers-head">Dispositivi online <span id="ts-peers-count"></span></div>
         <div id="ts-peers-list"></div>
       </div>
     </div>
@@ -242,8 +249,10 @@
 
       list.replaceChildren(...s.disks.map(d => {
         const color = d.usePercent > 85 ? 'var(--red)' : 'var(--accent)';
-        const health = d.health === 'PASSED' ? el('span', { class: 'health', text: '● OK' })
-          : d.health === 'FAILED' ? el('span', { class: 'health fail', text: '● GUASTO' }) : null;
+        const health = d.health === 'FAILED' ? el('span', { class: 'health fail', text: '● GUASTO' })
+          : d.warning ? el('span', { class: 'health warn', text: '● ATTENZIONE', title: 'Il disco ha settori danneggiati: apri il disco per i dettagli' })
+          : d.health === 'PASSED' ? el('span', { class: 'health', text: '● OK' })
+          : null;
         // Temperatura; per un HDD fermo non si interroga il disco (per non svegliarlo)
         const tempText = d.temp != null ? `${d.temp} °C` : d.standby ? '💤 standby' : d.idle ? 'fermo' : '';
         const name = d.disk && !shownDisks.has(d.disk) ? d.disk : null; // tendina sotto il primo mount del disco
@@ -358,6 +367,33 @@
         : [el('small', { class: 'muted', text: 'Nessun risveglio: il disco è rimasto fermo o sempre in uso' })]),
     ] : [];
 
+    // Salute: settori sostituiti, in attesa e non correggibili. Zero = bene; sopra zero si
+    // segnala, e se il valore è aumentato nelle 24 ore si mostra di quanto.
+    const h24 = d.health24h || {};
+    const healthRow = (label, key, hint) => {
+      const v = wear[key];
+      if (v == null) return null;
+      const grew = h24[key] > 0;
+      return el('div', { class: 'cd-row', title: hint },
+        el('span', { class: 'cd-label', text: label }),
+        el('span', { class: `cd-value dk-health ${v > 0 ? (grew ? 'bad' : 'warn') : 'ok'}`,
+          text: `${v > 0 ? '⚠ ' : '✓ '}${v.toLocaleString('it-IT')}${grew ? ` (+${h24[key]} in 24 h)` : ''}` }));
+    };
+    const healthRows = [
+      healthRow('Settori riallocati', 'reallocated', 'Settori danneggiati già sostituiti con quelli di riserva'),
+      healthRow('Settori in attesa', 'pending', 'Settori illeggibili in attesa di essere sostituiti'),
+      healthRow('Settori non correggibili', 'uncorrectable', 'Settori i cui dati non si sono potuti recuperare'),
+      healthRow('Errori del supporto', 'mediaErrors', 'Errori di integrità dei dati segnalati dal disco NVMe'),
+    ].filter(Boolean);
+    const healthNote = healthRows.length
+      ? el('small', { class: `dk-health-note ${d.warning || healthRows.some(r => r.querySelector('.warn, .bad')) ? 'warn' : ''}`,
+          text: healthRows.some(r => r.querySelector('.bad'))
+            ? 'Il disco sta perdendo settori: fai subito un backup dei dati importanti e valuta di sostituirlo.'
+            : healthRows.some(r => r.querySelector('.warn'))
+              ? 'Il disco ha dei settori danneggiati. Se il numero resta fermo può durare ancora a lungo; se aumenta, sostituiscilo.'
+              : 'Nessun settore danneggiato.' })
+      : null;
+
     const wearRows = d.rotational ? [
       kv('Accensioni del motore (24 h)', d.spinUps24h != null ? d.spinUps24h : null),
       kv('Parcheggi delle testine (24 h)', d.loadCycles24h != null ? d.loadCycles24h : null),
@@ -380,6 +416,9 @@
       ...(users.length ? users : [el('small', { class: 'muted', text: 'Nessuna attività registrata' })]),
       others,
       ...wakes,
+      healthRows.length ? el('div', { class: 'dk-section', text: 'Salute (SMART)' }) : null,
+      ...healthRows,
+      healthNote,
       wearRows.some(Boolean) ? el('div', { class: 'dk-section', text: 'Usura (SMART)' }) : null,
       ...wearRows].filter(Boolean));
   }
@@ -596,18 +635,22 @@
     const box = $('ts-peers');
     box.hidden = !t.running || !Array.isArray(t.peers);
     if (box.hidden) return;
-    const others = Math.max(0, (t.online || 0) - t.peers.length);
-    $('ts-peers-count').textContent = others ? `· altri ${others} online` : '';
-    $('ts-peers-list').replaceChildren(...(t.peers.length ? t.peers.map(p => el('div', { class: 'ts-peer' },
+    // Tutti i dispositivi online della tailnet; prima quelli che scambiano traffico col server.
+    // Diretta/relay ha senso solo per chi è in uso: per gli altri non c'è una connessione aperta.
+    const inUse = t.peers.filter(p => p.inUse).length;
+    $('ts-peers-count').textContent = inUse ? `· ${inUse} in uso` : '';
+    $('ts-peers-list').replaceChildren(...(t.peers.length ? t.peers.map(p => el('div', { class: `ts-peer${p.inUse ? '' : ' idle'}` },
       el('div', { class: 'ts-peer-icon', text: OS_ICON[p.os] || '🖥', 'aria-hidden': 'true' }),
       el('div', { class: 'ts-peer-info' },
         el('div', { class: 'ts-peer-name', text: p.name }),
         el('div', { class: 'status-sub', title: p.login || '',
           text: [p.user || (p.tags.length ? p.tags.join(', ') : null), p.ip].filter(Boolean).join(' · ') })),
-      el('span', { class: `ts-conn ${p.direct ? 'direct' : 'relay'}`,
-        title: p.direct ? 'Connessione diretta (peer-to-peer)' : 'Connessione tramite relay DERP di Tailscale',
-        text: p.direct ? 'diretta' : `relay${p.relay ? ' ' + p.relay : ''}` })))
-      : [el('div', { class: 'status-sub', text: 'Nessun dispositivo connesso in questo momento' })]));
+      p.inUse
+        ? el('span', { class: `ts-conn ${p.direct ? 'direct' : 'relay'}`,
+            title: p.direct ? 'In uso, connessione diretta (peer-to-peer)' : 'In uso, connessione tramite relay DERP di Tailscale',
+            text: p.direct ? 'diretta' : `relay${p.relay ? ' ' + p.relay : ''}` })
+        : el('span', { class: 'ts-conn online', title: 'Collegato a Tailscale, nessun traffico con il server in questo momento', text: 'online' })))
+      : [el('div', { class: 'status-sub', text: 'Nessun altro dispositivo online nella rete Tailscale' })]));
   }
 
   // ---- Container -----------------------------------------------------------
@@ -983,11 +1026,95 @@
 
   // ---- Avvio ---------------------------------------------------------------
   api('/version').then(v => { $('version').textContent = `v${v.version}`; }).catch(() => {});
+  // ---- Aggiornamento di Lanterna ----------------------------------------------
+  // Con un tag che segue gli aggiornamenti (es. :latest) c'è il pulsante in alto; con una
+  // versione fissata nel compose resta l'avviso con il comando da lanciare a mano.
+  let updateInfo = null;
   api('/update').then(u => {
     if (!u.updateAvailable) return;
-    $('update-version').textContent = `v${u.latest}`;
-    $('update-banner').href = u.url;
-    $('update-banner').hidden = false;
+    updateInfo = u;
+    if (u.selfUpdate && u.selfUpdate.supported) {
+      $('self-update-version').textContent = `v${u.latest}`;
+      $('self-update-btn').title = `Aggiorna Lanterna da v${u.current} a v${u.latest}`;
+      $('self-update-btn').hidden = false;
+    } else {
+      $('update-version').textContent = `v${u.latest}`;
+      $('update-banner').href = u.url;
+      $('update-banner').hidden = false;
+    }
+  }).catch(() => {});
+
+  function suStatus(kind, text, closable) {
+    const box = $('self-update-status');
+    box.className = `su-status ${kind}`;
+    box.replaceChildren(...[
+      kind === 'progress' ? el('span', { class: 'spinner' }) : el('span', { text: kind === 'ok' ? '✓' : '⚠' }),
+      el('span', { class: 'su-text', text }),
+      closable ? el('button', { class: 'su-close', type: 'button', text: '×', 'aria-label': 'Chiudi' }) : null].filter(Boolean));
+    box.hidden = false;
+  }
+  $('self-update-status').addEventListener('click', e => {
+    if (e.target.closest('.su-close')) $('self-update-status').hidden = true;
+  });
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Segue l'aggiornamento: Lanterna scarica l'immagine, poi si ferma (la pagina non riceve
+  // risposte) e torna con la nuova versione, oppure con la vecchia se è stata ripristinata.
+  async function followSelfUpdate(from, to) {
+    const startedAt = Date.now();
+    const until = startedAt + 5 * 60 * 1000;
+    while (Date.now() < until) {
+      await sleep(2000);
+      try {
+        const r = await fetch('api/self-update', { cache: 'no-store' });
+        if (!r.ok) throw new Error();
+        const j = await r.json();
+        if (j.current !== from) { location.reload(); return; }
+        const st = j.status;
+        if (st && Date.parse(st.at) >= startedAt - 5000) {
+          if (st.state === 'error') {
+            suStatus('error', `Aggiornamento a v${to} non riuscito${st.rolledBack ? ', resta in uso la v' + from : ''}: ${st.error}`, true);
+            $('self-update-btn').disabled = false;
+            startPolling();
+            return;
+          }
+          if (st.step) suStatus('progress', st.step);
+        }
+      } catch {
+        suStatus('progress', 'Lanterna si sta riavviando con la nuova versione…');
+      }
+    }
+    suStatus('error', 'Lanterna non risponde da 5 minuti: controlla sul server con "docker ps -a".', true);
+  }
+
+  $('self-update-btn').addEventListener('click', async () => {
+    if (!updateInfo) return;
+    const { current, latest } = updateInfo;
+    if (!confirm(`Aggiornare Lanterna da v${current} a v${latest}?
+
+Lanterna scarica la nuova versione e si riavvia: per circa 30 secondi la pagina non risponderà, poi si ricaricherà da sola. Se qualcosa va storto torna automaticamente la versione attuale.`)) return;
+    $('self-update-btn').disabled = true;
+    suStatus('progress', 'Scarico la nuova versione…');
+    try {
+      await api('/self-update', { method: 'POST', body: {} });
+    } catch (err) {
+      suStatus('error', `Impossibile aggiornare: ${err.message}`, true);
+      $('self-update-btn').disabled = false;
+      return;
+    }
+    stopPolling(); // durante il riavvio le richieste fallirebbero comunque
+    followSelfUpdate(current, latest);
+  });
+
+  // Dopo il ricaricamento: esito dell'aggiornamento appena concluso
+  api('/self-update').then(j => {
+    const st = j.status;
+    if (!st || Date.now() - Date.parse(st.at) > 10 * 60 * 1000) return;
+    if (st.state === 'done' && st.to === j.current) suStatus('ok', `Lanterna aggiornata alla v${j.current}`, true);
+    else if (st.state === 'error' && j.current === st.from) {
+      suStatus('error', `L'aggiornamento a v${st.to} non è riuscito${st.rolledBack ? ', resta in uso la v' + st.from : ''}: ${st.error}`, true);
+    }
   }).catch(() => {});
   api('/power').then(p => {
     $('power-card').hidden = !p.enabled;

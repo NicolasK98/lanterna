@@ -122,7 +122,7 @@ router.post('/containers/:id/update', async (req, res) => {
     const target = await findContainer(req.params.id);
     if (!target) return res.status(404).json({ error: 'Container non trovato' });
     if (target.self) {
-      return res.status(400).json({ error: 'Lanterna si aggiorna con: docker compose pull && docker compose up -d' });
+      return res.status(400).json({ error: 'Lanterna si aggiorna dal pulsante in alto quando esce una nuova versione' });
     }
     res.json(updates.startUpdate(target.id, target.name));
   } catch (err) {

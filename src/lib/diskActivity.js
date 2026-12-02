@@ -124,10 +124,12 @@ function containerId(rel) {
 function groupLabel(rel) {
   const id = containerId(rel);
   if (id) return { name: containerNames.get(id) || id.slice(0, 12), kind: 'container' };
-  const leaf = rel.split('/').pop();
+  // systemd codifica alcuni caratteri nei nomi: "system-systemd\x2dfsck.slice" = systemd-fsck
+  const leaf = rel.split('/').pop().replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
   if (leaf === 'user.slice') return { name: 'Sessioni utente', kind: 'user' };
   if (leaf === 'init.scope') return { name: 'systemd', kind: 'service' };
-  return { name: leaf.replace(/\.(service|scope|slice|mount)$/, ''), kind: 'service' };
+  // Le slice di systemd per le istanze di un servizio hanno il prefisso "system-"
+  return { name: leaf.replace(/\.(service|scope|slice|mount)$/, '').replace(/^system-/, ''), kind: 'service' };
 }
 
 // ---- Stato ------------------------------------------------------------------------
@@ -361,6 +363,8 @@ function activity() {
       // Accensioni del motore e parcheggi delle testine nelle ultime ~24 ore (da SMART)
       spinUps24h: diff('startStop'),
       loadCycles24h: diff('loadCycle'),
+      // Aumento nelle ultime ~24 ore dei settori danneggiati: il segnale più importante
+      health24h: { reallocated: diff('reallocated'), pending: diff('pending'), uncorrectable: diff('uncorrectable'), mediaErrors: diff('mediaErrors') },
       smartSince: first ? first.t : null,
     };
   });

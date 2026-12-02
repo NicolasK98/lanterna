@@ -4,6 +4,28 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.4.1] - 2026-12-03
+
+### Aggiunto
+- Pulsante "⬆ Aggiorna a vX.Y.Z" in alto accanto a "Online" quando esce una nuova versione:
+  Lanterna scarica l'immagine e si aggiorna da sola tramite un container "aiutante" temporaneo,
+  con ripristino automatico della versione precedente se la nuova non parte. La pagina segue
+  l'avanzamento e si ricarica alla fine. Con una versione fissata nel compose resta l'avviso
+- Salute dei dischi da SMART nella tendina del disco: settori riallocati, in attesa e non
+  correggibili (errori del supporto per NVMe), con l'aumento nelle ultime 24 ore. Se sono sopra zero
+  accanto al disco compare "● ATTENZIONE" con un consiglio su cosa fare
+
+### Modificato
+- Tailscale: l'elenco mostra tutti i dispositivi online della rete, prima quelli "in uso" (con
+  connessione diretta o relay), poi gli altri con "online". Per capire se un dispositivo scambia
+  traffico col server si usano anche i byte trasferiti e l'ultimo handshake, non solo il campo "Active"
+- Nota del traffico di rete più chiara: "Internet + rete locale", con spiegazione al passaggio del mouse
+
+### Corretto
+- Un dispositivo collegato via Tailscale poteva non comparire tra i connessi ("Nessun dispositivo
+  connesso in questo momento") anche con una connessione attiva
+- Nomi dei servizi di sistema con caratteri codificati (es. "system-systemd\x2dfsck" ora è "systemd-fsck")
+
 ## [0.4.0] - 2026-12-02
 
 ### Aggiunto

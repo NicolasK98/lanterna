@@ -2,6 +2,7 @@
 const express = require('express');
 const config = require('../config');
 const { version } = require('../../package.json');
+const selfUpdate = require('../lib/selfUpdate');
 
 const router = express.Router();
 
@@ -39,12 +40,34 @@ router.get('/update', async (req, res) => {
   if (!config.updateCheck) return res.json(base);
   const latest = await latestVersion();
   const cur = parse(version), lat = latest && parse(latest);
+  const updateAvailable = !!(cur && lat && compare(lat, cur) > 0);
   res.json({
     ...base,
     latest,
-    updateAvailable: !!(cur && lat && compare(lat, cur) > 0),
+    updateAvailable,
     url: latest ? `https://github.com/${config.repo}/releases/tag/v${latest}` : base.url,
+    // Si può aggiornare dal pulsante? (no se nel compose la versione è fissata, es. :0.4.0)
+    selfUpdate: updateAvailable ? await selfUpdate.support() : null,
   });
 });
+
+// Avvia l'autoaggiornamento all'ultima versione (vedi lib/selfUpdate.js)
+router.post('/self-update', async (req, res) => {
+  if (!config.updateCheck) return res.status(400).json({ error: 'Controllo aggiornamenti disattivato (UPDATE_CHECK=false)' });
+  const latest = await latestVersion();
+  const cur = parse(version), lat = latest && parse(latest);
+  if (!(cur && lat && compare(lat, cur) > 0)) return res.status(409).json({ error: "Lanterna è già all'ultima versione" });
+  const support = await selfUpdate.support();
+  if (!support.supported) return res.status(400).json({ error: support.reason });
+  try {
+    selfUpdate.start(latest);
+    res.status(202).json({ started: true, from: version, to: latest });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+// Stato dell'ultimo autoaggiornamento (in corso, completato o fallito)
+router.get('/self-update', (req, res) => res.json({ current: version, status: selfUpdate.status() }));
 
 module.exports = router;

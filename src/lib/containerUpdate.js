@@ -174,7 +174,28 @@ async function pullImage(repo, tag) {
   if (status !== 200 || errLine) throw new Error(`Download immagine: ${errLine ? errLine.error || errLine.errorDetail.message : `errore ${status}`}`);
 }
 
-async function recreate(id, step) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Attende che il nuovo container sia operativo: healthcheck "healthy", oppure (senza
+// healthcheck) ancora in esecuzione dopo 15 secondi.
+async function waitHealthy(id, step, timeoutMs = 2 * 60 * 1000) {
+  const start = Date.now();
+  step('Attendo che il nuovo container sia operativo...');
+  while (Date.now() - start < timeoutMs) {
+    await sleep(3000);
+    const c = await inspectContainer(id);
+    if (!c.State.Running) throw new Error(`Il nuovo container si è fermato (codice ${c.State.ExitCode})`);
+    const health = c.State.Health && c.State.Health.Status;
+    if (health === 'healthy') return;
+    if (health === 'unhealthy') throw new Error('Il nuovo container non risponde (healthcheck fallito)');
+    if (!health && Date.now() - start > 15000) return;
+  }
+  throw new Error('Il nuovo container non è diventato operativo entro 2 minuti');
+}
+
+// opzioni: pull = scarica l'immagine (false se già scaricata, come nell'autoaggiornamento);
+//          waitHealthy = ripristina il vecchio container se il nuovo non diventa operativo.
+async function recreate(id, step, { pull = true, waitHealthy: mustBeHealthy = false } = {}) {
   const old = await inspectContainer(id);
   const ref = old.Config.Image;
   const parsed = parseRef(ref);
@@ -193,8 +214,10 @@ async function recreate(id, step) {
     throw new Error(`Altri container usano la sua rete (${names}): aggiornalo con docker compose`);
   }
 
-  step(`Scarico ${parsed.repo}:${parsed.tag}...`);
-  await pullImage(parsed.repo, parsed.tag);
+  if (pull) {
+    step(`Scarico ${parsed.repo}:${parsed.tag}...`);
+    await pullImage(parsed.repo, parsed.tag);
+  }
 
   const newImage = await inspectImage(ref);
   if (!newImage) throw new Error('Immagine scaricata non trovata');
@@ -236,6 +259,7 @@ async function recreate(id, step) {
     if (wasRunning) {
       step('Avvio...');
       await expectOk(docker({ method: 'POST', path: `/containers/${enc(newId)}/start`, timeout: 60000 }), 'Avvio');
+      if (mustBeHealthy) await waitHealthy(newId, step);
     }
   } catch (err) {
     // Ripristino: torna il vecchio container esattamente com'era
@@ -298,4 +322,8 @@ function startUpdate(containerId, containerName) {
   return job;
 }
 
-module.exports = { containerInfo, containerState, startUpdate, getJob: id => jobs.get(id) || null };
+module.exports = {
+  containerInfo, containerState, startUpdate, getJob: id => jobs.get(id) || null,
+  // usati dall'autoaggiornamento di Lanterna (lib/selfUpdate.js e updater.js)
+  recreate, parseRef, inspectContainer, inspectImage, pullImage, docker,
+};

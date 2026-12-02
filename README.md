@@ -42,10 +42,27 @@ Dal telefono puoi usare "Aggiungi a schermata Home" per averla come app.
 
 ## Aggiornamento
 
+Quando esce una nuova versione, in alto accanto a "Online" compare il pulsante
+**⬆ Aggiorna a vX.Y.Z**. Lanterna scarica la nuova immagine e si riavvia da sola; dopo circa
+30 secondi la pagina si ricarica con la nuova versione. Dispositivi abbinati, programmazioni e
+statistiche restano.
+
+Come funziona: Lanterna non può ricreare il proprio container (fermandolo fermerebbe anche se
+stessa), quindi avvia un container temporaneo "aiutante" dalla nuova immagine. L'aiutante ricrea
+Lanterna con la stessa configurazione, attende che l'healthcheck sia "healthy" e poi si elimina.
+Se la nuova versione non parte, rimette in funzione quella precedente.
+
+Il pulsante compare solo se nel compose l'immagine segue gli aggiornamenti (`:latest` o `:0.4`).
+Con una versione fissata (es. `:0.4.0`) resta l'avviso e si aggiorna a mano:
+
 ```bash
 cd ~/lanterna
 docker compose pull && docker compose up -d
 ```
+
+Nel caso molto raro in cui l'aggiornamento si interrompa a metà (es. corrente che salta in quel
+momento), potresti trovare il container fermo con un nome tipo `lanterna-lanterna-old-…`:
+`docker compose up -d` rimette tutto a posto.
 
 ## Configurazione
 
@@ -82,7 +99,7 @@ Limiti:
 - immagini fissate a una versione (es. `:10.9.2`) vengono confrontate solo con lo stesso tag: per passare a una versione nuova cambia il tag nel compose;
 - immagini create in locale (`build:`) o fissate a un digest non sono verificabili;
 - solo registri pubblici;
-- Lanterna stessa e i container usati da altri come rete (`network_mode: container:...`) vanno aggiornati con `docker compose`.
+- Lanterna stessa si aggiorna dal pulsante in alto (vedi [Aggiornamento](#aggiornamento)); i container usati da altri come rete (`network_mode: container:...`) vanno aggiornati con `docker compose`.
 
 ## Attività dei dischi
 

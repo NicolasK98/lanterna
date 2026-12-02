@@ -114,6 +114,23 @@ footer { text-align: center; margin-top: 20px; color: var(--text-muted); font-si
 .btn-primary { width: 100%; min-height: 48px; border-radius: 11px; color: #fff; background: rgba(56, 189, 248, .22); border-color: rgba(56, 189, 248, .4); font-size: .82rem; }
 .btn-primary:hover { background: rgba(56, 189, 248, .3); }
 .form-msg { min-height: 1.2em; margin-top: 10px; font-size: .75rem; text-align: center; }
+.header-right { display: flex; align-items: center; gap: 8px; }
+.self-update-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; padding: 7px 11px; border-radius: 999px; background: var(--accent-soft); border: 1px solid rgba(56, 189, 248, .35); color: var(--accent); font-size: .75rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.self-update-btn:hover:not(:disabled) { background: rgba(56, 189, 248, .2); }
+.self-update-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.self-update-btn:disabled { opacity: .5; cursor: default; }
+.self-update-btn[hidden] { display: none; }
+.su-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; font-size: .76rem; line-height: 1.45; background: var(--accent-soft); border: 1px solid rgba(56, 189, 248, .25); }
+.su-status[hidden] { display: none; }
+.su-status.ok { background: var(--green-soft); border-color: rgba(34, 197, 94, .3); color: var(--green); }
+.su-status.error { background: var(--red-soft); border-color: rgba(239, 68, 68, .3); color: #fca5a5; }
+.su-text { flex: 1; min-width: 0; }
+.su-close { all: unset; cursor: pointer; padding: 0 4px; font-size: 1rem; line-height: 1; opacity: .7; }
+.su-close:hover { opacity: 1; }
+@media (max-width: 480px) {
+  .su-long { display: none; }
+  .self-update-btn { padding: 6px 9px; font-size: .65rem; }
+}
 .update-banner { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); border: 1px solid rgba(56, 189, 248, .25); color: var(--text); font-size: .75rem; line-height: 1.5; text-decoration: none; }
 .update-banner[hidden] { display: none; }
 .update-banner strong { color: var(--accent); }
@@ -231,6 +248,13 @@ footer a:hover { color: var(--text-secondary); }
 .dk-wake-from { color: var(--text-muted); font-size: .66rem; }
 .dk-wake-who { color: var(--text-secondary); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.health.warn { color: var(--orange); }
+.dk-health.ok { color: var(--green); }
+.dk-health.warn { color: var(--orange); font-weight: 700; }
+.dk-health.bad { color: var(--red); font-weight: 700; }
+.dk-health-note { display: block; margin-top: 6px; color: var(--text-muted); font-size: .66rem; line-height: 1.4; }
+.dk-health-note.warn { color: var(--orange); }
+
 /* ---- Stato Rete: blocchi scheda di rete e Tailscale -------------------------- */
 #net-card .status-item { border-bottom: none; padding: 0; }
 .net-block + .net-block:not([hidden]) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -281,6 +305,9 @@ footer a:hover { color: var(--text-secondary); }
 .ts-conn { flex: none; font-size: .62rem; font-weight: 700; border-radius: 99px; padding: 2px 8px; border: 1px solid; }
 .ts-conn.direct { color: var(--green); border-color: rgba(34, 197, 94, .3); }
 .ts-conn.relay { color: var(--orange); border-color: rgba(249, 115, 22, .3); }
+.ts-conn.online { color: var(--text-muted); border-color: var(--border-strong); font-weight: 600; }
+.ts-peer.idle .ts-peer-name { color: var(--text-secondary); font-weight: 500; }
+.ts-peer.idle .ts-peer-icon { opacity: .6; }
 
 /* ---- Layout a due colonne sugli schermi larghi ------------------------------
    Ogni colonna è larga al massimo 640px. Le card vengono distribuite da JS
