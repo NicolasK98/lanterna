@@ -3,8 +3,10 @@
 Hub leggero per home server Linux: gestisci i container Docker e tieni d'occhio lo stato del sistema da un'unica pagina, anche da smartphone.
 
 - CPU (utilizzo e temperatura), RAM, uptime
-- Spazio dischi con stato SMART e temperatura reali
+- Spazio dischi con stato SMART e temperatura reali, senza mai svegliare un HDD in standby
+- Attività dei dischi nelle ultime 24 ore: quando hanno lavorato, quali container o servizi li hanno usati, risvegli e accensioni dell'HDD
 - Container Docker: stato, avvio, arresto, riavvio e RAM usata da ciascuno
+- Scheda di rete: velocità del collegamento, IP locale e traffico (30 minuti, 24 ore, mesi)
 - Stato di Tailscale e dispositivi connessi da remoto (facoltativo)
 - Riavvio e spegnimento del server host, anche programmati a un orario
 - Versione dei container e aggiornamento con un clic
@@ -82,6 +84,45 @@ Limiti:
 - solo registri pubblici;
 - Lanterna stessa e i container usati da altri come rete (`network_mode: container:...`) vanno aggiornati con `docker compose`.
 
+## Attività dei dischi
+
+Clicca su un disco nella card **Hardware** per vedere le ultime 24 ore:
+
+- una barra a fasce di 10 minuti: attivo, fermo, in standby (HDD);
+- minuti di attività, dati letti e scritti;
+- **chi ha usato il disco**: container Docker e servizi di sistema (Samba, journald, dockerd...),
+  più "Sistema (kernel)" per le scritture del filesystem;
+- per gli HDD, i **risvegli** (con orario e responsabile) e le accensioni del motore da SMART;
+- per gli SSD, la vita consumata e il totale scritto.
+
+Come funziona, senza pesare sul server:
+
+- una volta al minuto Lanterna legge `/proc/diskstats` e i file `io.stat` dei cgroup: sono contatori
+  del kernel in memoria, leggerli non tocca i dischi;
+- lo stato di standby di un HDD fermo viene controllato ogni 5 minuti con `hdparm -C`, che non fa
+  ripartire il motore;
+- **Lanterna non sveglia mai un HDD**: smartctl usa `-n standby` e un HDD fermo da più di 10 minuti
+  non viene interrogato (la temperatura ricompare quando il disco torna attivo);
+- i dati sono salvati in `data/disks.json` (pochi KB, sovrascritto una volta all'ora).
+
+Richiede cgroup v2 (predefinito su Ubuntu 22.04+, Debian 11+, Fedora). Lanterna mostra solo
+l'attività: lo spegnimento automatico del disco dopo un periodo di inattività si imposta sull'host,
+per esempio con `hdparm -S` o `hd-idle`.
+
+## Traffico di rete
+
+In **Stato Rete** compare la scheda di rete principale del server (quella con la rotta verso
+Internet) con la velocità del collegamento. Cliccandola si aprono IP locale, gateway, MAC e
+il traffico ricevuto e inviato: ultimi 30 minuti, ultime 24 ore e totale per mese.
+
+- Lanterna legge una volta al minuto i contatori di byte che il kernel aggiorna comunque:
+  nessuna cattura di pacchetti, impatto sulle prestazioni trascurabile.
+- I minuti restano solo in memoria; ore e mesi (ultimi 12) sono salvati in `data/traffic.json`,
+  pochi KB sovrascritti una volta all'ora. Il file non cresce e non vengono scritti log.
+- Viene conteggiato tutto il traffico della scheda, rete locale compresa.
+- Se Lanterna si riavvia ma il server resta acceso, il traffico nel frattempo viene comunque
+  conteggiato; al riavvio del server si perde al massimo l'ultimo minuto.
+
 ## Spegnimento programmato
 
 In **Controllo Sistema → Programmazione** puoi impostare uno spegnimento o un riavvio
@@ -101,8 +142,8 @@ Lanterna controlla Docker e l'host, quindi ha privilegi elevati: **non esporla s
 | `/var/run/docker.sock` | Gestione dei container |
 | `/run/tailscale` | Stato di Tailscale e dispositivi connessi (facoltativo) |
 | `/run/dbus/system_bus_socket` | Riavvio/spegnimento via systemd-logind |
-| `/:/host:ro` | Spazio dei dischi (sola lettura) |
-| `privileged: true` | Lettura SMART dei dischi |
+| `/:/host:ro` | Spazio e attività dei dischi, schede di rete dell'host (sola lettura) |
+| `privileged: true` | Lettura SMART e stato di standby dei dischi |
 
 ## Log
 

@@ -4,6 +4,22 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.4.0] - 2026-12-02
+
+### Aggiunto
+- In Stato Rete, la scheda di rete principale con velocità del collegamento (100 Mbps, 1 Gbps, 2.5 Gbps...).
+  Cliccandola: IP locale, gateway, IPv6, MAC, duplex, MTU, velocità attuale e traffico ricevuto/inviato
+  negli ultimi 30 minuti, nelle ultime 24 ore e per mese (ultimi 12 mesi, salvati in `/data/traffic.json`)
+- Cliccando su un disco: attività nelle ultime 24 ore a fasce di 10 minuti (attivo, fermo, standby),
+  dati letti e scritti, container e servizi che lo hanno usato (cgroup v2), risvegli dell'HDD con
+  orario e responsabile, accensioni del motore e usura da SMART. Salvato in `/data/disks.json`
+
+### Corretto
+- Il badge della programmazione mostrava "⏻", che su Android compare come carattere sconosciuto:
+  ora indica "Spegnimento 23:30" o "Riavvio 23:30"
+- La lettura SMART poteva risvegliare un HDD in standby ogni volta che la dashboard era aperta:
+  ora smartctl usa `-n standby` e un HDD fermo da più di 10 minuti non viene interrogato
+
 ## [0.3.1] - 2026-11-30
 
 ### Aggiunto

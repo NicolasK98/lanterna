@@ -47,6 +47,9 @@ router.get('/stats', async (req, res) => {
         usePercent: Math.round(d.use || 0),
         temp: smart.temp,
         health: smart.health, // 'PASSED' | 'FAILED' | null (non disponibile)
+        disk: smart.disk ? smart.disk.replace('/dev/', '') : null, // es. "sdb", per l'attività del disco
+        standby: Boolean(smart.standby), // HDD in standby (temperatura non letta per non svegliarlo)
+        idle: Boolean(smart.idle),       // HDD fermo: SMART non interrogato
       };
     }));
 

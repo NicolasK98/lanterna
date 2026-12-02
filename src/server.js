@@ -2,6 +2,8 @@ const express = require('express');
 const path = require('path');
 const config = require('./config');
 const auth = require('./auth');
+const netStats = require('./lib/netStats');
+const diskActivity = require('./lib/diskActivity');
 const { version } = require('../package.json');
 
 const app = express();
@@ -40,6 +42,8 @@ app.use('/api', require('./routes/docker'));
 app.use('/api/status', require('./routes/tailscale'));
 app.use('/api', require('./routes/power'));
 app.use('/api', require('./routes/update'));
+app.use('/api', require('./routes/network'));
+app.use('/api', require('./routes/disks'));
 app.get('/api/version', (req, res) => res.json({ version }));
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -47,11 +51,15 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 const server = app.listen(config.port, () => {
   console.log(`Lanterna v${version} in ascolto sulla porta ${config.port}`);
   auth.logPairingInfo();
+  netStats.start();
+  diskActivity.start();
 });
 
 // Spegnimento pulito su "docker stop": chiude il server invece di attendere il kill forzato
 function shutdown(signal) {
   console.log(`Ricevuto ${signal}, arresto in corso...`);
+  netStats.stop();     // salva il traffico conteggiato fino a ora
+  diskActivity.stop(); // e l'attività dei dischi
   server.close(() => process.exit(0));
   server.closeAllConnections();
   setTimeout(() => process.exit(0), 3000).unref();

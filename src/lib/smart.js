@@ -1,6 +1,7 @@
 // Stato SMART reale dei dischi fisici tramite smartctl (output JSON).
 // Si usa execFile (senza shell) e i percorsi dei device vengono validati.
 const { execFile } = require('child_process');
+const activity = require('./diskActivity');
 
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map(); // disco -> { at, value }
@@ -50,24 +51,80 @@ async function resolveParentDisk(device) {
   }
 }
 
+// Valori SMART di usura (accensioni del motore, ore, vita dell'SSD)
+function parseWear(j) {
+  const attrs = (j.ata_smart_attributes && j.ata_smart_attributes.table) || [];
+  const attr = test => attrs.find(a => (typeof test === 'number' ? a.id === test : test.test(a.name || '')));
+  const raw = test => { const a = attr(test); return a && a.raw && typeof a.raw.value === 'number' ? a.raw.value : null; };
+  const devstat = name => {
+    for (const page of (j.ata_device_statistics && j.ata_device_statistics.pages) || []) {
+      const e = (page.table || []).find(x => x.name === name);
+      if (e && typeof e.value === 'number') return e.value;
+    }
+    return null;
+  };
+  const nvme = j.nvme_smart_health_information_log || null;
+
+  let usedPct = nvme ? nvme.percentage_used : devstat('Percentage Used Endurance Indicator');
+  if (usedPct == null) {
+    const life = attr(/Percent_Lifetime_Remain|SSD_Life_Left|Wear_Leveling_Count|Media_Wearout_Indicator/);
+    if (life && typeof life.value === 'number') usedPct = 100 - life.value;
+  }
+  let written = nvme ? nvme.data_units_written * 512000 : null;
+  if (written == null) { const s = devstat('Logical Sectors Written'); if (s != null) written = s * 512; }
+  if (written == null) { const s = raw(/Total_LBAs_Written|Host_Writes_LBA/); if (s != null) written = s * 512; }
+
+  return {
+    powerOnHours: (j.power_on_time && j.power_on_time.hours) ?? raw(9),
+    startStop: raw(4),           // accensioni del motore (HDD)
+    loadCycle: raw(193),         // parcheggi delle testine (HDD)
+    usedPct,                     // vita consumata (SSD)
+    written,                     // byte scritti da sempre (SSD)
+  };
+}
+
+// Mai svegliare un HDD:
+//   - "-n standby": se il disco è in standby smartctl esce senza inviargli comandi;
+//   - un HDD fermo da più di 10 minuti non viene interrogato (alcuni dischi considerano i
+//     comandi SMART come attività e non andrebbero mai in standby): resta l'ultimo valore noto.
 async function readSmart(disk) {
+  const name = disk.replace('/dev/', '');
   const cached = cache.get(disk);
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
+  const prev = cached ? cached.value : { health: null, temp: null, wear: null };
 
-  let value = { health: null, temp: null };
-  const out = await run('smartctl', ['-j', '-H', '-A', disk]);
+  if (!activity.canQuery(name)) return { ...prev, temp: null, idle: true };
+
+  const out = await run('smartctl', ['-j', '-n', 'standby', '-H', '-A', '-l', 'devstat', disk]);
+  let value = { health: null, temp: null, wear: null };
   try {
     const j = JSON.parse(out);
-    if (j.smart_status && typeof j.smart_status.passed === 'boolean') {
-      value.health = j.smart_status.passed ? 'PASSED' : 'FAILED';
-    }
-    if (j.temperature && typeof j.temperature.current === 'number') {
-      value.temp = j.temperature.current;
+    if (!j.smart_status && /STANDBY|SLEEP/i.test(out)) {
+      // In standby: si conserva l'ultimo valore noto e si ricontrolla alla prossima richiesta
+      // (finché resta in standby canQuery() blocca ogni comando, quindi non si lancia smartctl).
+      activity.setPower(name, 'standby');
+      cache.set(disk, { at: 0, value: prev });
+      return { ...prev, temp: null, standby: true };
+    } else {
+      if (j.smart_status && typeof j.smart_status.passed === 'boolean') {
+        value.health = j.smart_status.passed ? 'PASSED' : 'FAILED';
+      }
+      if (j.temperature && typeof j.temperature.current === 'number') {
+        value.temp = j.temperature.current;
+      }
+      value.wear = parseWear(j);
+      activity.recordSmart(name, { startStop: value.wear.startStop, loadCycle: value.wear.loadCycle, powerOnHours: value.wear.powerOnHours });
     }
   } catch { /* smartctl non disponibile o disco non supportato */ }
 
   cache.set(disk, { at: Date.now(), value });
   return value;
+}
+
+// Ultimi valori di usura noti per un disco (senza interrogarlo)
+function wearFor(name) {
+  const c = cache.get(`/dev/${name}`);
+  return c && c.value.wear ? c.value.wear : null;
 }
 
 async function smartForDevice(device) {
@@ -76,4 +133,4 @@ async function smartForDevice(device) {
   return { disk, ...(await readSmart(disk)) };
 }
 
-module.exports = { smartForDevice };
+module.exports = { smartForDevice, wearFor };
