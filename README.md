@@ -10,7 +10,8 @@ Hub leggero per home server Linux: gestisci i container Docker e tieni d'occhio 
 - Versione dei container e aggiornamento con un clic
 - Scheda di rete: velocità del collegamento, IP locale e traffico (30 minuti, 24 ore, mesi)
 - Tailscale: stato e dispositivi online, con quelli che stanno usando il server (facoltativo)
-- Riavvio e spegnimento del server host, anche programmati a un orario
+- Riavvio e spegnimento del server host, anche programmati a un orario, seguiti dalla pagina fino al ritorno online
+- Avviso quando serve un riavvio dopo gli aggiornamenti di sistema
 - Lanterna si aggiorna da sola con un pulsante quando esce una nuova versione
 - Accesso tramite **abbinamento dispositivi**: niente password, il dispositivo viene ricordato
 
@@ -176,7 +177,14 @@ della tua rete Tailscale. In cima quelli che stanno usando il server, con il tip
 "diretta" (peer-to-peer) o "relay" (passa dai server di Tailscale, più lenta). Gli altri sono
 segnati come "online". Senza Tailscale questa voce semplicemente non compare.
 
-## Spegnimento programmato
+## Controllo Sistema
+
+- **Riavvia / Spegni** chiedono conferma direttamente nella card. Dopo un riavvio la pagina mostra
+  quando il server va offline e quando torna online, poi si ricarica da sola.
+- **Riavvio consigliato**: su Debian e Ubuntu, quando degli aggiornamenti (es. il kernel) richiedono
+  un riavvio, compare un avviso con i pacchetti coinvolti (letto da `/run/reboot-required`).
+
+### Spegnimento programmato
 
 In **Controllo Sistema → Programmazione** puoi impostare uno spegnimento o un riavvio
 dell'host a un orario, una volta o ogni giorno. L'orario segue il fuso dell'host, rilevato in automatico (o `TZ`, se impostato).

@@ -42,20 +42,31 @@ async function selfContainer() {
   }
 }
 
-// L'autoaggiornamento è possibile? (risultato tenuto 10 minuti: cambia solo se cambia il compose)
+// L'autoaggiornamento è possibile? Il risultato dipende dal compose, quindi si tiene 10 minuti.
+// Se invece Docker non ha risposto (intoppo momentaneo) non si tiene: altrimenti per 10 minuti
+// la pagina mostrerebbe l'avviso al posto del pulsante anche a problema risolto.
 let supportCache = { at: 0, value: null };
+let lastReason = null;
 async function support() {
   if (supportCache.value && Date.now() - supportCache.at < 10 * 60 * 1000) return supportCache.value;
   let value;
+  let transient = false;
   const self = await selfContainer();
-  if (!self) value = { supported: false, reason: 'Lanterna non riesce a trovare il proprio container' };
-  else {
+  if (!self) {
+    value = { supported: false, reason: 'Lanterna non riesce a trovare il proprio container' };
+    transient = true;
+  } else {
     const parsed = updates.parseRef(self.Config.Image);
     if (!parsed) value = { supported: false, reason: 'Immagine fissata a un digest o creata in locale' };
     else if (PINNED_RE.test(parsed.tag)) value = { supported: false, reason: `Nel compose la versione è fissata (:${parsed.tag})` };
     else value = { supported: true, reason: null };
   }
-  supportCache = { at: Date.now(), value };
+  supportCache = transient ? { at: 0, value: null } : { at: Date.now(), value };
+  // Nei log una volta sola per motivo, così "docker logs lanterna" spiega l'assenza del pulsante
+  if (value.reason !== lastReason) {
+    if (value.reason) console.warn(`Autoaggiornamento non disponibile: ${value.reason}`);
+    lastReason = value.reason;
+  }
   return value;
 }
 

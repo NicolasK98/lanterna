@@ -36,7 +36,8 @@
 
   <a id="update-banner" class="update-banner" target="_blank" rel="noopener" hidden>
     <span>⬆</span>
-    <span>È disponibile <strong id="update-version"></strong>. Aggiorna con <code>docker compose pull &amp;&amp; docker compose up -d</code></span>
+    <span>È disponibile <strong id="update-version"></strong>. Aggiorna con <code>docker compose pull &amp;&amp; docker compose up -d</code>
+      <small id="update-reason" class="update-reason" hidden></small></span>
   </a>
 
   <main class="grid">
@@ -135,10 +136,18 @@
       <div class="card-icon">🔌</div>
       <div><h2>Controllo Sistema</h2><small>Operazioni sul server host</small></div>
     </div>
-    <div class="system-actions">
-      <button class="btn btn-system btn-warning" data-power="reboot">↻ &nbsp; RIAVVIA</button>
-      <button class="btn btn-system btn-danger" data-power="poweroff">SPEGNI</button>
+    <div id="reboot-required" class="pw-notice" hidden></div>
+    <div id="system-actions" class="system-actions">
+      <button class="btn btn-system btn-warning" data-power="reboot" type="button">
+        <svg class="bs-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
+        <span class="bs-text"><b>Riavvia</b><small>Offline per 1–2 minuti</small></span>
+      </button>
+      <button class="btn btn-system btn-danger" data-power="poweroff" type="button">
+        <svg class="bs-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+        <span class="bs-text"><b>Spegni</b><small>Riaccensione manuale o WoL</small></span>
+      </button>
     </div>
+    <div id="power-progress" class="su-status pw-progress" hidden></div>
 
     <div class="schedule">
       <button id="schedule-toggle" class="schedule-head" type="button" aria-expanded="false" aria-controls="schedule-body">
@@ -176,6 +185,7 @@
         </label>
         <button class="btn btn-restart sf-submit" type="submit">Programma</button>
       </form>
+      <small id="schedule-error" class="pw-error" hidden></small>
       </div>
     </div>
   </div>
@@ -690,7 +700,7 @@
       const dot = c.running ? 'var(--green)' : 'var(--red)';
       const open = expanded.has(c.id);
       const actions = c.running
-        ? [el('button', { class: 'btn btn-restart', text: '↻ Riavvia', 'data-action': 'restart', 'data-id': c.id, 'data-name': c.name }),
+        ? [el('button', { class: 'btn btn-restart', text: '↻ Riavvia', 'data-action': 'restart', 'data-id': c.id, 'data-name': c.name, ...(c.self ? { 'data-self': '1' } : {}) }),
            c.self ? null : el('button', { class: 'btn btn-stop', text: '■ Ferma', 'data-action': 'stop', 'data-id': c.id, 'data-name': c.name })]
         : [el('button', { class: 'btn btn-start', text: '▶ Avvia', 'data-action': 'start', 'data-id': c.id, 'data-name': c.name })];
       return el('div', { class: `container-block${open ? ' open' : ''}` },
@@ -735,7 +745,7 @@
     } else if (info.update.available === true) {
       status = el('div', { class: 'cd-status' },
         el('span', { class: 'cd-new', text: '⬆ È disponibile una nuova versione' }),
-        info.self ? el('small', { class: 'muted', text: 'Aggiorna Lanterna con docker compose pull' }) : null);
+        info.self ? el('small', { class: 'muted', text: 'Lanterna si aggiorna dal pulsante in alto quando esce una nuova versione' }) : null);
       action = info.self ? null : el('button', { class: 'btn btn-start', text: 'Aggiorna', 'data-update': c.id, 'data-name': c.name });
     } else if (info.update.available === false) {
       status = el('div', { class: 'cd-status ok', text: '✓ Versione più recente' });
@@ -892,6 +902,11 @@
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     const { action, id, name } = btn.dataset;
+    if (btn.dataset.self && action === 'restart') {
+      if (!confirm('Riavviare Lanterna?\n\nLa pagina non risponderà per qualche secondo e poi si ricaricherà da sola.')) return;
+      btn.disabled = true;
+      return restartSelf(id);
+    }
     if (!confirm(`Vuoi davvero ${ACTION_LABEL[action]} il container "${name}"?`)) return;
     btn.disabled = true;
     try {
@@ -903,20 +918,190 @@
   });
 
   // ---- Alimentazione -------------------------------------------------------
-  const POWER_CONFIRM = {
-    reboot: "ATTENZIONE: verrà riavviato l'intero server host.",
-    poweroff: 'ATTENZIONE: sei sicuro di voler SPEGNERE il server?\n\nPer riaccenderlo dovrai farlo fisicamente o tramite Wake-on-LAN.',
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Riavvio di Lanterna dalla lista container: il server sparisce per qualche secondo.
+  // Si capisce che è ripartito quando /healthz risponde di nuovo (o con un uptime ripartito da zero).
+  async function healthUptime() {
+    const r = await fetch('healthz', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error();
+    return (await r.json()).uptime;
+  }
+  async function restartSelf(id) {
+    let before = null;
+    try { before = await healthUptime(); } catch { /* ignora */ }
+    try {
+      await api(`/containers/${encodeURIComponent(id)}/restart`, { method: 'POST', body: {} });
+    } catch (err) {
+      // Con una versione vecchia del server la risposta può perdersi nel riavvio stesso: si segue comunque
+      if (!/fetch|network|load failed/i.test(err.message)) {
+        alert(`Errore: ${err.message}`);
+        return loadContainers();
+      }
+    }
+    stopPolling();
+    suStatus('progress', 'Lanterna si sta riavviando…');
+    const t0 = Date.now();
+    let wentDown = false;
+    while (Date.now() - t0 < 2 * 60 * 1000) {
+      await sleep(1500);
+      let up = null;
+      try { up = await healthUptime(); } catch { wentDown = true; continue; }
+      if (wentDown || (before != null && up < before)) {
+        suStatus('ok', 'Lanterna è di nuovo online');
+        await sleep(800);
+        location.reload();
+        return;
+      }
+    }
+    suStatus('error', 'Lanterna non risponde da 2 minuti: controlla sul server con "docker ps -a".', true);
+    startPolling();
+  }
+  let powerFollowing = false; // durante un riavvio/spegnimento i pollers restano fermi
+  let powerStatus = null;
+
+  // Conferma dentro la pagina al posto di confirm(): nasconde "anchor" e mostra al suo posto
+  // un riquadro con Annulla/Conferma. Senza risposta torna com'era dopo "timeout" ms.
+  function askInline(anchor, { text, ok, cancel = 'Annulla', tone = 'danger', timeout = 10000 }) {
+    document.querySelectorAll('.inline-confirm').forEach(b => b.dispatchEvent(new Event('dismiss')));
+    return new Promise(resolve => {
+      const okBtn = el('button', { class: `btn ic-ok ic-ok-${tone}`, type: 'button', text: ok });
+      const noBtn = el('button', { class: 'btn', type: 'button', text: cancel });
+      const bar = el('span', { class: 'ic-timer' });
+      bar.style.animationDuration = `${timeout}ms`;
+      const box = el('div', { class: `inline-confirm ic-${tone}`, role: 'alertdialog' },
+        el('div', { class: 'ic-text', text }), el('div', { class: 'ic-actions' }, noBtn, okBtn), bar);
+      const done = v => {
+        clearTimeout(t);
+        box.remove();
+        anchor.classList.remove('ic-hidden');
+        resolve(v);
+      };
+      const t = setTimeout(() => done(false), timeout);
+      okBtn.addEventListener('click', () => done(true));
+      noBtn.addEventListener('click', () => done(false));
+      box.addEventListener('dismiss', () => done(false));
+      anchor.classList.add('ic-hidden');
+      anchor.after(box);
+      okBtn.focus({ preventScroll: true });
+    });
+  }
+
+  function powerProgress(kind, text) {
+    const box = $('power-progress');
+    box.className = `su-status pw-progress ${kind}`;
+    box.replaceChildren(
+      kind === 'progress' ? el('span', { class: 'spinner' }) : el('span', { text: kind === 'ok' ? '✓' : kind === 'off' ? '○' : '⚠' }),
+      el('span', { class: 'su-text', text }));
+    box.hidden = false;
+  }
+
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    if (d) return `${d} g ${h} h`;
+    if (h) return `${h} h ${m} min`;
+    if (m) return `${m} min ${s % 60} s`;
+    return `${s} s`;
+  }
+  function whenText(iso) {
+    const d = new Date(iso), today = new Date(), yest = new Date();
+    yest.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return `oggi ${hhmm(d)}`;
+    if (d.toDateString() === yest.toDateString()) return `ieri ${hhmm(d)}`;
+    return `${d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })}, ${hhmm(d)}`;
+  }
+
+  async function fetchPowerStatus() {
+    const r = await fetch('api/power/status', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    if (!r.ok) throw new Error(`Errore ${r.status}`);
+    return r.json();
+  }
+
+  // Segue il riavvio/spegnimento: il server smette di rispondere e, se torna, ha un boot id nuovo
+  async function followPower(action, bootBefore) {
+    powerFollowing = true;
+    stopPolling();
+    $('system-actions').hidden = true;
+    const t0 = Date.now();
+    let downAt = null;
+    powerProgress('progress', action === 'reboot' ? 'Riavvio in corso…' : 'Spegnimento in corso…');
+    for (;;) {
+      await sleep(downAt && action === 'poweroff' ? 10000 : 3000);
+      let st = null;
+      try { st = await fetchPowerStatus(); } catch { /* server non raggiungibile */ }
+      if (!st) {
+        if (!downAt) downAt = Date.now();
+        if (action === 'poweroff') {
+          powerProgress('off', `Server spento alle ${hhmm(new Date(downAt))}. Per riaccenderlo usa il pulsante o Wake-on-LAN: questa pagina se ne accorgerà da sola.`);
+        } else {
+          const late = Date.now() - t0 > 10 * 60 * 1000;
+          powerProgress(late ? 'error' : 'progress', late
+            ? `Il server non risponde da ${fmtDur(Date.now() - downAt)}: potrebbe essersi bloccato all'avvio. Continuo ad aspettarlo…`
+            : `Server offline da ${fmtDur(Date.now() - downAt)}, attendo che torni online…`);
+        }
+        continue;
+      }
+      // Tornato online: boot id diverso, oppure (se non era noto) risponde di nuovo dopo essere sparito
+      const back = bootBefore && st.bootId ? st.bootId !== bootBefore : !!downAt;
+      if (back) {
+        powerProgress('ok', `Di nuovo online dopo ${fmtDur(Date.now() - t0)}`);
+        await sleep(2500);
+        location.reload();
+        return;
+      }
+      // Risponde ancora con lo stesso avvio (o un'interruzione di un attimo): non è ancora partito
+      downAt = null;
+      powerProgress('progress', action === 'reboot' ? 'Riavvio in corso…' : 'Spegnimento in corso…');
+      if (Date.now() - t0 > 2 * 60 * 1000) {
+        powerProgress('error', `${action === 'reboot' ? 'Il riavvio' : 'Lo spegnimento'} non è partito: il server è ancora acceso. Controlla i log di Lanterna.`);
+        $('system-actions').hidden = false;
+        powerFollowing = false;
+        startPolling();
+        return;
+      }
+    }
+  }
+
+  const POWER_ASK = {
+    reboot: { text: "Riavviare l'intero server? Tutti i servizi e i container saranno offline per 1–2 minuti.", ok: 'Riavvia ora', tone: 'warning' },
+    poweroff: { text: 'Spegnere il server? Per riaccenderlo servirà il pulsante di accensione o Wake-on-LAN.', ok: 'Spegni ora', tone: 'danger' },
   };
   document.querySelectorAll('[data-power]').forEach(btn => btn.addEventListener('click', async () => {
     const action = btn.dataset.power;
-    if (!confirm(POWER_CONFIRM[action])) return;
+    if (!await askInline($('system-actions'), POWER_ASK[action])) return;
+    let bootBefore = powerStatus && powerStatus.bootId;
+    try { bootBefore = (await fetchPowerStatus()).bootId || bootBefore; } catch { /* resta l'ultimo noto */ }
     try {
       await api(`/power/${action}`, { method: 'POST', body: { confirm: action } });
-      alert(action === 'reboot' ? 'Riavvio in corso...' : 'Spegnimento in corso...');
     } catch (err) {
-      alert(`Errore: ${err.message}`);
+      powerProgress('error', `Impossibile ${action === 'reboot' ? 'riavviare' : 'spegnere'}: ${err.message}`);
+      return;
     }
+    followPower(action, bootBefore);
   }));
+
+  // ---- Riavvio consigliato ------------------------------------------------------
+  function renderPowerStatus(st) {
+    const rr = st.rebootRequired;
+    const box = $('reboot-required');
+    box.hidden = !rr;
+    if (rr) {
+      const pk = rr.pkgs.slice(0, 3).join(', ') + (rr.pkgs.length > 3 ? ` e altri ${rr.pkgs.length - 3}` : '');
+      box.replaceChildren(
+        el('span', { class: 'pw-notice-icon', text: '⚠' }),
+        el('div', {},
+          el('b', { text: 'Riavvio consigliato' }),
+          el('small', { text: `Aggiornamenti installati ${whenText(rr.since)} richiedono un riavvio per essere attivi${pk ? ': ' + pk : ''}.` })));
+    }
+  }
+
+  async function loadPowerStatus() {
+    try {
+      powerStatus = await api('/power/status');
+      renderPowerStatus(powerStatus);
+    } catch (e) { /* card nascosta se le azioni sono disabilitate */ }
+  }
 
   // ---- Programmazione spegnimento/riavvio ---------------------------------
   let currentSchedule = null;
@@ -949,6 +1134,11 @@
     $('schedule-countdown').textContent = mins < 1 ? 'tra meno di un minuto' : `tra ${h ? h + ' h ' : ''}${m} min`;
   }
 
+  function scheduleError(text) {
+    $('schedule-error').textContent = text;
+    $('schedule-error').hidden = !text;
+  }
+
   $('schedule-toggle').addEventListener('click', () => {
     const open = $('schedule-body').hidden;
     $('schedule-body').hidden = !open;
@@ -970,25 +1160,32 @@
     const action = $('schedule-action').value;
     const time = $('schedule-time').value;
     const repeat = $('schedule-repeat').value;
-    const what = action === 'reboot' ? 'RIAVVIO' : 'SPEGNIMENTO';
-    if (!confirm(`Programmare lo ${what} del server alle ${time}${repeat === 'daily' ? ' ogni giorno' : ''}?`)) return;
+    const what = action === 'reboot' ? 'il riavvio' : 'lo spegnimento';
+    const ok = await askInline($('schedule-form'), {
+      text: `Programmare ${what} del server alle ${time}${repeat === 'daily' ? ' ogni giorno' : ''}?`,
+      ok: 'Programma', tone: action === 'reboot' ? 'warning' : 'danger',
+    });
+    if (!ok) return;
+    scheduleError('');
     try {
       const r = await api('/power/schedule', { method: 'POST', body: { action, time, repeat } });
       currentSchedule = r.schedule;
       renderSchedule();
     } catch (err) {
-      alert(`Errore: ${err.message}`);
+      scheduleError(`Errore: ${err.message}`);
     }
   });
 
   $('schedule-cancel').addEventListener('click', async () => {
-    if (!confirm('Annullare la programmazione?')) return;
+    const ok = await askInline($('schedule-active'), { text: 'Annullare la programmazione?', ok: 'Sì, annulla', cancel: 'No', tone: 'info' });
+    if (!ok) return;
+    scheduleError('');
     try {
       const r = await api('/power/schedule', { method: 'DELETE' });
       currentSchedule = r.schedule;
       renderSchedule();
     } catch (err) {
-      alert(`Errore: ${err.message}`);
+      scheduleError(`Errore: ${err.message}`);
     }
   });
 
@@ -1029,20 +1226,31 @@
   // ---- Aggiornamento di Lanterna ----------------------------------------------
   // Con un tag che segue gli aggiornamenti (es. :latest) c'è il pulsante in alto; con una
   // versione fissata nel compose resta l'avviso con il comando da lanciare a mano.
+  // Si ricontrolla ogni 30 minuti (il server tiene in cache GitHub per 6 ore): così una nuova
+  // versione compare anche a pagina aperta e un intoppo momentaneo non nasconde il pulsante.
   let updateInfo = null;
-  api('/update').then(u => {
-    if (!u.updateAvailable) return;
-    updateInfo = u;
-    if (u.selfUpdate && u.selfUpdate.supported) {
-      $('self-update-version').textContent = `v${u.latest}`;
-      $('self-update-btn').title = `Aggiorna Lanterna da v${u.current} a v${u.latest}`;
-      $('self-update-btn').hidden = false;
-    } else {
-      $('update-version').textContent = `v${u.latest}`;
-      $('update-banner').href = u.url;
-      $('update-banner').hidden = false;
-    }
-  }).catch(() => {});
+  async function loadUpdate() {
+    if ($('self-update-btn').disabled) return; // aggiornamento in corso
+    try {
+      const u = await api('/update');
+      updateInfo = u.updateAvailable ? u : null;
+      const auto = !!(u.updateAvailable && u.selfUpdate && u.selfUpdate.supported);
+      $('self-update-btn').hidden = !auto;
+      $('update-banner').hidden = !u.updateAvailable || auto;
+      if (!u.updateAvailable) return;
+      if (auto) {
+        $('self-update-version').textContent = `v${u.latest}`;
+        $('self-update-btn').title = `Aggiorna Lanterna da v${u.current} a v${u.latest}`;
+      } else {
+        $('update-version').textContent = `v${u.latest}`;
+        $('update-banner').href = u.url;
+        // Perché non c'è il pulsante (es. versione fissata nel compose)
+        const reason = u.selfUpdate && u.selfUpdate.reason;
+        $('update-reason').textContent = reason ? `Aggiornamento dal pulsante non disponibile: ${reason[0].toLowerCase()}${reason.slice(1)}.` : '';
+        $('update-reason').hidden = !reason;
+      }
+    } catch { /* riprova al prossimo giro */ }
+  }
 
   function suStatus(kind, text, closable) {
     const box = $('self-update-status');
@@ -1056,8 +1264,6 @@
   $('self-update-status').addEventListener('click', e => {
     if (e.target.closest('.su-close')) $('self-update-status').hidden = true;
   });
-
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // Segue l'aggiornamento: Lanterna scarica l'immagine, poi si ferma (la pagina non riceve
   // risposte) e torna con la nuova versione, oppure con la vecchia se è stata ripristinata.
@@ -1118,7 +1324,7 @@ Lanterna scarica la nuova versione e si riavvia: per circa 30 secondi la pagina 
   }).catch(() => {});
   api('/power').then(p => {
     $('power-card').hidden = !p.enabled;
-    if (p.enabled) loadSchedule();
+    if (p.enabled) { loadSchedule(); loadPowerStatus(); }
   }).catch(() => {});
   loadDevices();
 
@@ -1177,7 +1383,7 @@ Lanterna scarica la nuova versione e si riavvia: per circa 30 secondi la pagina 
 
   // Aggiornamento periodico solo con la scheda visibile: una scheda in background
   // non deve far lavorare il server (df, smartctl, statistiche Docker...).
-  const POLLERS = [[loadStats, 10000], [loadDiskActivity, 60000], [loadNetwork, 30000], [loadTraffic, 60000], [loadTailscale, 30000], [loadContainers, 15000], [loadSchedule, 30000]];
+  const POLLERS = [[loadStats, 10000], [loadDiskActivity, 60000], [loadNetwork, 30000], [loadTraffic, 60000], [loadTailscale, 30000], [loadContainers, 15000], [loadSchedule, 30000], [loadPowerStatus, 60000], [loadUpdate, 30 * 60 * 1000]];
   let timers = [];
   function startPolling() {
     stopPolling();
@@ -1188,7 +1394,10 @@ Lanterna scarica la nuova versione e si riavvia: per circa 30 secondi la pagina 
     timers.forEach(clearInterval);
     timers = [];
   }
-  document.addEventListener('visibilitychange', () => (document.hidden ? stopPolling() : startPolling()));
+  document.addEventListener('visibilitychange', () => {
+    if (powerFollowing) return; // il riavvio/spegnimento in corso ha il suo controllo
+    document.hidden ? stopPolling() : startPolling();
+  });
   startPolling();
 </script>
 </body>

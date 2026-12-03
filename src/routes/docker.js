@@ -142,6 +142,16 @@ router.post('/containers/:id/:action', async (req, res) => {
     if (target.self && action === 'stop') {
       return res.status(400).json({ error: 'Lanterna non può fermare se stessa' });
     }
+    // Riavviando se stessa Lanterna verrebbe fermata prima di poter rispondere ("Failed to fetch"):
+    // si risponde subito e il riavvio parte un attimo dopo. La pagina attende che torni online.
+    if (target.self && action === 'restart') {
+      res.json({ success: true, self: true });
+      setTimeout(() => {
+        docker({ method: 'POST', path: `/containers/${encodeURIComponent(target.id)}/restart`, timeout: 60000 })
+          .catch(err => console.error('Errore riavvio di Lanterna:', err.message));
+      }, 500);
+      return;
+    }
 
     const { status, data } = await docker({
       method: 'POST',

@@ -4,6 +4,29 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.4.3] - 2026-12-03
+
+### Aggiunto
+- Controllo Sistema: dopo "Riavvia" la pagina segue il server (offline, di nuovo online dopo N secondi)
+  e si ricarica da sola; dopo "Spegni" indica l'orario di spegnimento e si accorge della riaccensione
+- Avviso "Riavvio consigliato" quando gli aggiornamenti di Debian/Ubuntu richiedono un riavvio,
+  con i pacchetti coinvolti
+
+### Modificato
+- Pulsanti Riavvia e Spegni ridisegnati, con icona e una riga di spiegazione
+- Le conferme di riavvio, spegnimento e programmazione compaiono nella card invece che nei popup
+  del browser, e si annullano da sole dopo 10 secondi
+- La pagina ricontrolla gli aggiornamenti di Lanterna ogni 30 minuti, non solo all'apertura
+- Le frecce delle tendine e dei menu non toccano più il bordo destro; campi della programmazione allineati
+
+### Corretto
+- Il pulsante "Aggiorna" poteva non comparire (al suo posto l'avviso con il comando) se Docker non
+  rispondeva per un attimo al primo controllo: l'esito negativo restava in memoria 10 minuti.
+  Ora non viene tenuto, e se il pulsante non è disponibile l'avviso spiega il motivo
+- Riavviando Lanterna dalla lista container compariva "Errore: Failed to fetch" (il container si
+  fermava prima di poter rispondere). Ora la pagina mostra "Lanterna si sta riavviando…" e si
+  ricarica da sola quando torna online
+
 ## [0.4.2] - 2026-12-03
 
 ### Corretto
