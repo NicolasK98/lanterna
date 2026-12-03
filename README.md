@@ -82,7 +82,7 @@ Tutte le opzioni sono in [`.env.example`](.env.example).
 | `POWER_ACTIONS` | `true` | Mostra i pulsanti riavvia/spegni |
 | `TRUST_PROXY` | vuoto | Da impostare se Lanterna è dietro un reverse proxy (es. `1` o una subnet) |
 | `UPDATE_CHECK` | `true` | Controlla su GitHub se esce una nuova versione e mostra il pulsante per aggiornare |
-| `TZ` | `Europe/Rome` | Fuso orario usato negli orari dei log |
+| `TZ` | fuso dell'host | Fuso orario di programmazione e log. Vuoto = rilevato dall'host; impostalo solo per forzarne uno diverso |
 
 Vengono mostrati la root dell'host e i dischi montati in `/mnt`, `/media` e `/srv`.
 
@@ -179,7 +179,7 @@ segnati come "online". Senza Tailscale questa voce semplicemente non compare.
 ## Spegnimento programmato
 
 In **Controllo Sistema → Programmazione** puoi impostare uno spegnimento o un riavvio
-dell'host a un orario, una volta o ogni giorno. L'orario segue il fuso del server (`TZ`).
+dell'host a un orario, una volta o ogni giorno. L'orario segue il fuso dell'host, rilevato in automatico (o `TZ`, se impostato).
 
 - La programmazione è salvata in `data/schedule.json` e sopravvive ai riavvii di Lanterna.
 - Se l'orario passa mentre il server o Lanterna sono spenti, l'azione **non** viene eseguita

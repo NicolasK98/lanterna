@@ -4,6 +4,17 @@ Tutte le modifiche rilevanti di Lanterna. Formato basato su [Keep a Changelog](h
 
 ## [Non rilasciato]
 
+## [0.4.2] - 2026-12-03
+
+### Corretto
+- Con un `docker-compose.yml` senza `TZ` (installazioni precedenti alla 0.2.1) il container usava UTC:
+  la programmazione mostrava l'ora sbagliata e uno spegnimento alle 02:00 scattava alle 03:00 italiane.
+  Ora Lanterna usa lo stesso fuso dell'host, letto da `/etc/timezone` o `/etc/localtime`
+
+### Modificato
+- `TZ` non ha più `Europe/Rome` come valore predefinito nel compose: vuoto vale "fuso dell'host",
+  impostato serve solo a forzarne uno diverso
+
 ## [0.4.1] - 2026-12-03
 
 ### Aggiunto

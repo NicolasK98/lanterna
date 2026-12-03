@@ -2,7 +2,7 @@ FROM node:24-alpine
 
 # smartmontools: stato SMART dei dischi · lsblk: risalire dalla partizione al disco
 # dbus: riavvio/spegnimento dell'host tramite systemd-logind
-# tzdata: fuso orario corretto nei log (variabile TZ)
+# tzdata: fusi orari (quello dell'host è rilevato all'avvio, o forzato con TZ)
 RUN apk add --no-cache smartmontools hdparm lsblk dbus tzdata
 
 WORKDIR /app

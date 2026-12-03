@@ -1,6 +1,8 @@
 const express = require('express');
 const path = require('path');
 const config = require('./config');
+// Prima di tutto il resto: le date devono usare il fuso dell'host
+require('./lib/hostTimezone').apply(config.hostRoot);
 const auth = require('./auth');
 const netStats = require('./lib/netStats');
 const diskActivity = require('./lib/diskActivity');

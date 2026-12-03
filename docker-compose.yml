@@ -10,8 +10,6 @@ services:
     init: true
     ports:
       - "${LANTERNA_PORT:-8081}:8081"
-    environment:
-      TZ: ${TZ:-Europe/Rome}
     env_file:
       - path: .env
         required: false
